@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""Scan files or built artifacts for personal data that must not ship.
+
+Usage:
+  scripts/release/leak-scan [--tracked | --changed BASE | PATH ...] [options]
+
+  --tracked          every file git tracks (the release tree)
+  --changed BASE     files changed between BASE and the working tree (CI on a pull request)
+  PATH ...           files or directories; archives (.zip, .vsix, .ipa, .tar, .tgz, .gz) and
+                     binaries are opened and their printable strings scanned; a PATH that is a
+                     symbolic link is scanned as the file or folder it points to
+  --exclude GLOB     skip matching paths (repeatable), e.g. 'docs/verification/**'
+  --terms FILE       private terms, one per line (default: $OVERSEER_PRIVATE_TERMS_FILE, then
+                     ~/.config/overseer-release/private-terms.txt); $OVERSEER_PRIVATE_TERMS adds
+                     newline-separated terms (CI passes a repository secret). Never commit them.
+  --allowlist FILE   reviewed exceptions (default scripts/release/leak-allowlist)
+  --json FILE        write every finding as JSON
+  --summary          print counts by rule and top directory only
+  --ocr              also read the text in images with tesseract and scan it (screenshots), reported
+                     as IMAGE!ocr; PNG text chunks are always scanned (IMAGE!metadata)
+  --show             print the matched text (local triage only; never paste it anywhere)
+  --baseline PATH    an upstream build the artifact was made from (the pinned VSCodium archive for
+                     the standalone app): a finding the baseline has too, with the same rule, text
+                     and path inside the .app bundle, is upstream's and is not counted. The
+                     baseline's app name is matched to the artifact's (VSCodium Helper is
+                     Overseer Dev Helper), so renamed and re-signed files still pair up.
+
+Rules are generic: home-directory paths, email addresses, Apple team and App Store Connect key
+ids, device identifiers, phone numbers, machine host names, harness session transcripts, and
+private terms (not when letters sit on both sides of one, as inside a longer identifier). Output masks what matched; a private term is reported by its number, never its
+value. Exit status 1 when any finding is not allowlisted.
+"""
+import argparse, fnmatch, hashlib, gzip, io, json, os, re, shutil, subprocess, sys, tarfile, zipfile, zlib
+
+def repo_root():
+    try:
+        return subprocess.run(['git', 'rev-parse', '--show-toplevel'], check=True, capture_output=True, text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+
+
+ROOT = repo_root()
+
+# Names that are placeholders, not people: /Users/<these>/ is fine.
+PLACEHOLDER_USERS = {
+    'me', 'you', 'user', 'username', 'USER', 'USERNAME', 'name', 'NAME', 'example', 'someone',
+    'runner', 'shared', 'Shared', 'admin', 'test', 'tester', 'dev', 'developer', 'alice', 'bob',
+    'carol', 'sam', 'ana', 'jane', 'john', 'owner', 'x', 'a', 'b', 'u', 'home', 'HOME', 'nobody',
+    'root', 'worker', 'fixture', 'synthetic', 'person', 'other', 'foo', 'bar', 'demo', 'mac',
+    'Guest', 'guest', 'appveyor', 'travis', 'vagrant', 'ubuntu', 'ci', 'build',
+}
+COMMON_DIRS = {'runs', 'worktrees', 'profiles', 'socket', 'payload', 'account', 'overseer', 'live', 'data', 'state', 'logs', 'bin', 'lib', 'share', 'config', 'cache', 'tmp', 'Library'}
+PLACEHOLDER_RE = r'(?:\$\{?[A-Za-z_]+\}?|<[^>/]+>|\{[^}/]+\}|%[A-Za-z_]+%|\*|\.\.\.|…)'
+
+EMAIL_ALLOWED_DOMAIN = re.compile(
+    r'(?:^|\.)(?:example(?:\.(?:com|org|net|co\.uk))?|test|invalid|localhost|local|lan|internal|'
+    r'users\.noreply\.github\.com|noreply\.github\.com|anthropic\.com|openai\.com|github\.com|'
+    r'npmjs\.org|registry\.npmjs\.org|apple\.com|[123]x\.png)$', re.I)
+EMAIL_ALLOWED_LOCAL = re.compile(r'^(?:noreply|no-reply|git|support|security|hello|info|user|someone|a|b|x)$', re.I)
+
+
+def pattern(rule, regex, flags=0, check=None):
+    return (rule, re.compile(regex, flags), check)
+
+
+def home_ok(m):
+    who = m.group('who')
+    return (who in PLACEHOLDER_USERS or bool(re.fullmatch(PLACEHOLDER_RE, who))
+            or bool(re.search(r'(?i)synthetic|fixture|example|placeholder|redacted', who))
+            or ('.' in who and m.group(0).startswith('/home')) or who in COMMON_DIRS)
+
+
+def email_ok(m):
+    local, domain = m.group('local'), m.group('domain')
+    return bool(EMAIL_ALLOWED_DOMAIN.search(domain)) or bool(EMAIL_ALLOWED_LOCAL.match(local)) and domain.lower().endswith(('github.com', 'anthropic.com', 'openai.com'))
+
+
+def mixed_id(m):
+    value = m.group('id')
+    if not (re.search(r'[A-Z]', value) and re.search(r'\d', value)):
+        return True  # all letters (a word) or all digits: not an identifier
+    return bool(re.fullmatch(r'(?:X+|0+|A+|[A-Z]?1234567890?)', value)) or value in {'ABCDE12345', 'ABCDEF1234', 'TEAMID1234', 'A1B2C3D4E5'}
+
+
+def udid_ok(m):
+    groups = re.split(r'[^0-9A-Fa-f]', m.group('id'))
+    if all(len(set(g)) == 1 for g in groups if g):
+        return True  # AAAAAAAA-BBBB-...: a placeholder
+    value = ''.join(groups)
+    return len(set(value)) <= 3 or value.upper() in {'0123456789ABCDEF' * 2}
+
+
+def phone_ok(m):
+    digits = re.sub(r'\D', '', m.group(0))
+    return bool(re.search(r'555(01\d\d|1212)$', digits)) or len(set(digits)) <= 2
+
+
+RULES = [
+    pattern('home-path', r'(?<![\w.~/}$)-])(?:/Users|/home|/var/home)/(?P<who>[A-Za-z0-9._$<>{}%-]+|…)(?=[/\'"`\s:;,)\]]|$)', 0, home_ok),
+    pattern('home-path', r'-Users-(?P<who>[A-Za-z0-9._]+)-', 0, home_ok),
+    pattern('home-path', r'[A-Za-z]:\\\\?Users\\\\?(?P<who>[A-Za-z0-9._-]+)', 0, home_ok),
+    pattern('email', r'(?<![\w.+-])(?P<local>[A-Za-z0-9._%+-]+)@(?P<domain>[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w-])', 0, email_ok),
+    pattern('apple-team-id', r'(?i:DEVELOPMENT_TEAM|TEAM_ID|teamID|appleTeamId|team[ _-]?id|teamIdentifier|TeamIdentifier)[^A-Za-z0-9\n]{1,24}(?P<id>[A-Z0-9]{10})\b', 0, mixed_id),
+    pattern('apple-team-id', r'\(\s*(?P<id>[A-Z0-9]{10})\s*\)', 0, lambda m: mixed_id(m) or not re.search(r'(?i)developer id|apple (?:distribution|development)|team', m.string[max(0, m.start() - 80):m.start()])),
+    pattern('asc-key-id', r'(?:AuthKey_|ASC_KEY_ID[^A-Za-z0-9\n]{1,24}|(?i:api ?key(?: id)?)[^A-Za-z0-9\n]{1,6})(?P<id>[A-Z0-9]{10})\b', 0, mixed_id),
+    pattern('asc-issuer-id', r'(?i:issuer)[^0-9a-f\n]{1,30}(?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 0, udid_ok),
+    pattern('device-udid', r'\b(?P<id>0000[0-9A-F]{4}-[0-9A-F]{16})\b', 0, udid_ok),
+    pattern('device-udid', r'(?i:udid|simctl|booted|device[ _-]?id|identifier)[^\n]{1,40}?(?P<id>[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12})\b', 0, udid_ok),
+    pattern('phone-number', r'(?<![\w.+-])\+\d{1,3}[ .-]?\(?\d{2,4}\)?[ .-]\d{3,4}[ .-]\d{4}(?![\w.-])', 0, phone_ok),
+    pattern('phone-number', r'(?<![\w.-])\(\d{3}\) ?\d{3}-\d{4}(?![\w.-])', 0, phone_ok),
+    pattern('host-name', r'\b(?P<id>[A-Za-z][A-Za-z0-9]*s?-(?:MacBook|iMac|Mac-mini|Mac-Studio|iPhone|iPad)(?:-(?:Pro|Air|Max))?(?:-\d+)?)(?:\.local)?\b', 0,
+            lambda m: m.group('id').split('-')[0].lower() in {'my', 'your', 'sams', 'sam', 'example', 'test', 'the', 'owner', 'someones', 'demo', 'real', 'physical', 'any', 'spare', 'fake', 'mock'}),
+    pattern('host-name', r'\b(?:MacBook|iMac|Mac-mini|Mac-Studio)-(?:Pro|Air)?-?\d+(?:\.local)?\b'),
+    pattern('session-transcript', r'"(?:type"\s*:\s*"session_meta|originator"\s*:\s*"codex|memory_paths|gitBranch|messaging_socket_path)"'),
+]
+
+TEXT_LIMIT = 20 * 1024 * 1024
+BINARY_EXT = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.icns', '.mp4', '.mov', '.wav', '.mp3', '.m4a', '.caf',
+              '.ttf', '.otf', '.woff', '.woff2', '.pdf', '.bin', '.onnx', '.ggml', '.gguf'}
+STRINGS = re.compile(rb'[\x20-\x7e\t]{6,}')
+OCR_EXT = {'.png', '.jpg', '.jpeg', '.gif', '.webp'}
+# OCR cuts long synthetic addresses short (the example and invalid domains lose their ends); those are not
+# addresses of people.
+OCR_EMAIL_OK = re.compile(r'(?i)^(exa|inv|(?:work|personal|fixture)\.exa)')
+
+
+def png_text(data):
+    """The text chunks (tEXt, zTXt, iTXt) of a PNG: where editors and screenshot tools put metadata."""
+    out, pos = [], 8
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        return ''
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], 'big')
+        kind, body = data[pos + 4:pos + 8], data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        try:
+            if kind == b'tEXt':
+                out.append(body.replace(b'\0', b': ').decode('latin-1'))
+            elif kind == b'zTXt':
+                key, _, rest = body.partition(b'\0')
+                out.append(key.decode('latin-1') + ': ' + zlib.decompress(rest[1:]).decode('latin-1'))
+            elif kind == b'iTXt':
+                key, _, rest = body.partition(b'\0')
+                flag, rest = rest[0], rest[2:]
+                _, _, rest = rest.partition(b'\0')
+                _, _, text = rest.partition(b'\0')
+                out.append(key.decode('latin-1') + ': ' + (zlib.decompress(text) if flag else text).decode('utf-8', 'replace'))
+        except Exception:
+            continue
+        if kind == b'IEND':
+            break
+    return '\n'.join(out)
+
+
+def ocr_text(data):
+    """The text tesseract reads in an image (screenshots can show names, emails and paths). Tesseract
+    misses text in multi-column screenshots, so with ImageMagick the four overlapping quarters of a
+    large image are read too."""
+    env = dict(os.environ, OMP_THREAD_LIMIT='1')
+
+    def read(blob):
+        result = subprocess.run(['tesseract', 'stdin', 'stdout'], input=blob, capture_output=True, env=env)
+        return result.stdout.decode('utf-8', 'replace') if result.returncode == 0 else ''
+
+    texts = [read(data)]
+    magick = shutil.which('magick') or shutil.which('convert')
+    if magick:
+        size = subprocess.run([magick, '-', '-format', '%w %h', 'info:'], input=data, capture_output=True)
+        try:
+            width, height = map(int, size.stdout.split()[:2])
+        except ValueError:
+            width = height = 0
+        if width > 400 and height > 300:
+            tw, th = int(width * 0.6), int(height * 0.6)
+            for x in (0, width - tw):
+                for y in (0, height - th):
+                    tile = subprocess.run([magick, '-[0]', '-crop', f'{tw}x{th}+{x}+{y}', '+repage', 'png:-'], input=data, capture_output=True)
+                    if tile.returncode == 0:
+                        texts.append(read(tile.stdout))
+    return '\n'.join(texts)
+
+
+def load_terms(path):
+    terms = []
+    candidates = [path] if path else [os.environ.get('OVERSEER_PRIVATE_TERMS_FILE'), os.path.expanduser('~/.config/overseer-release/private-terms.txt')]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            with open(candidate, encoding='utf-8') as handle:
+                terms += [line.strip() for line in handle]
+            break
+    terms += (os.environ.get('OVERSEER_PRIVATE_TERMS') or '').splitlines()
+    out = []
+    for term in terms:
+        term = term.strip()
+        if not term or term.startswith('#'):
+            continue
+        warn = term.startswith('warn:')
+        out.append((term[5:].strip() if warn else term, warn))
+    return out
+
+
+def load_allowlist(path):
+    entries = []
+    if not os.path.isfile(path):
+        return entries
+    with open(path, encoding='utf-8') as handle:
+        for number, raw in enumerate(handle, 1):
+            line = raw.split(' #', 1)[0].strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split(None, 2)
+            if len(parts) < 2:
+                sys.exit(f'{path}:{number}: expected "<rule> <path-glob> [match-regex]  # reason"')
+            if ' #' not in raw:
+                sys.exit(f'{path}:{number}: every exception needs a "# reason"')
+            entries.append((parts[0], parts[1], re.compile(parts[2]) if len(parts) > 2 else None))
+    return entries
+
+
+def allowed(allowlist, rule, path, text):
+    for a_rule, glob, regex in allowlist:
+        if a_rule not in (rule, '*'):
+            continue
+        if not (fnmatch.fnmatchcase(path, glob) or fnmatch.fnmatchcase(path, glob.rstrip('/') + '/**')):
+            continue
+        if regex is None or regex.search(text):
+            return True
+    return False
+
+
+def mask(text):
+    text = text.strip()
+    if len(text) <= 4:
+        return '*' * len(text)
+    return text[:2] + '*' * min(len(text) - 4, 12) + text[-2:]
+
+
+def inside_word(line, m):
+    """A term with a letter right before and right after it is part of a longer word (a short
+    surname inside a minified identifier such as `_initAnimations`), not the term itself."""
+    return (m.start() > 0 and line[m.start() - 1].isalpha() and m.end() < len(line) and line[m.end()].isalpha())
+
+
+class Scanner:
+    def __init__(self, terms, allowlist, show, ocr=False):
+        self.ocr = ocr
+        # Images with the same bytes as one in the upstream baseline are upstream's: not read again.
+        self.upstream_images = set()
+        self.image_hashes = set()
+        self.terms = terms
+        self.term_res = [(re.compile(re.escape(t), re.I), warn) for t, warn in terms]
+        self.allowlist = allowlist
+        self.show = show
+        self.findings = []
+
+    def scan_text(self, path, text, ocr=False):
+        for number, line in enumerate(text.splitlines(), 1):
+            if len(line) > 200000:
+                line = line[:200000]
+            for rule, regex, ok in RULES:
+                for m in regex.finditer(line):
+                    if ok and ok(m):
+                        continue
+                    if ocr and rule == 'email' and OCR_EMAIL_OK.match(m.group('domain')):
+                        continue
+                    self.add(rule, path, number, m.group(0), line)
+            for index, (regex, warn) in enumerate(self.term_res, 1):
+                for m in regex.finditer(line):
+                    if inside_word(line, m):
+                        continue
+                    self.add('private-term-warn' if warn else 'private-term', path, number, f'term #{index}', line, secret=m.group(0))
+
+    def add(self, rule, path, line, shown, context, secret=None):
+        if allowed(self.allowlist, rule, path, secret or shown):
+            return
+        if rule.startswith('private-term'):
+            display = shown
+        else:
+            display = shown.strip() if self.show else mask(shown)
+        self.findings.append({'rule': rule, 'path': path, 'line': line, 'match': display, '_raw': secret or shown})
+
+    def scan_bytes(self, path, data):
+        ext = os.path.splitext(path)[1].lower()
+        if ext in BINARY_EXT:
+            if ext == '.png':
+                meta = png_text(data)
+                if meta:
+                    self.scan_text(path + '!metadata', meta)
+            if ext in OCR_EXT:
+                digest = hashlib.sha256(data).digest()
+                self.image_hashes.add(digest)
+                if self.ocr and digest not in self.upstream_images:
+                    self.scan_text(path + '!ocr', ocr_text(data), ocr=True)
+            return
+        head = data[:8192]
+        if data[:2] == b'\x1f\x8b':
+            try:
+                inner = gzip.decompress(data)
+            except Exception:
+                inner = None
+            if inner is not None:
+                if tarfile.is_tarfile(io.BytesIO(inner)):
+                    return self.scan_tar(path, io.BytesIO(inner))
+                return self.scan_bytes(path[:-3] if path.endswith('.gz') else path + '!', inner)
+        if data[:4] == b'PK\x03\x04':
+            return self.scan_zip(path, data)
+        if len(data) > 262 and data[257:262] == b'ustar':
+            return self.scan_tar(path, io.BytesIO(data))
+        if b'\0' in head:
+            text = '\n'.join(s.decode('ascii', 'replace') for s in STRINGS.findall(data))
+            return self.scan_text(path, text)
+        if len(data) > TEXT_LIMIT:
+            data = data[:TEXT_LIMIT]
+        self.scan_text(path, data.decode('utf-8', 'replace'))
+
+    def scan_zip(self, path, data):
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile:
+            return self.scan_text(path, '\n'.join(s.decode('ascii', 'replace') for s in STRINGS.findall(data)))
+        for info in archive.infolist():
+            if not info.is_dir() and info.file_size < 512 * 1024 * 1024:
+                self.scan_bytes(f'{path}!{info.filename}', archive.read(info))
+
+    def scan_tar(self, path, stream):
+        try:
+            archive = tarfile.open(fileobj=stream)
+        except tarfile.TarError:
+            return
+        for member in archive.getmembers():
+            if member.isfile():
+                handle = archive.extractfile(member)
+                if handle:
+                    self.scan_bytes(f'{path}!{member.name}', handle.read())
+
+    def scan_path(self, shown, real):
+        if os.path.islink(real):
+            self.scan_text(shown + ' (symlink target)', os.readlink(real))
+            return
+        try:
+            with open(real, 'rb') as handle:
+                data = handle.read()
+        except (IsADirectoryError, FileNotFoundError, PermissionError):
+            return
+        self.scan_text(shown + ' (file name)', shown)
+        self.scan_bytes(shown, data)
+
+
+def bundle_key(finding):
+    """(rule, path inside the outermost .app bundle with the app's own name generalised, raw match),
+    or None when the finding is not inside an app bundle."""
+    path = finding['path']
+    at = path.find('.app/')
+    if at < 0:
+        return None
+    app = re.split(r'[/!]', path[:at])[-1]
+    inside = path[at + len('.app/'):].replace(app, '<app>') if app else path[at + len('.app/'):]
+    return (finding['rule'], inside, finding['_raw'])
+
+
+def collect(paths):
+    targets = []
+    for given in paths:
+        if os.path.isdir(given) and not given.endswith(('.app', '.vsix', '.ipa')):
+            for base, dirs, files in os.walk(given):
+                dirs[:] = [d for d in dirs if d not in ('.git', 'node_modules', 'target')]
+                for name in files:
+                    real = os.path.join(base, name)
+                    targets.append((os.path.relpath(real, given if len(paths) == 1 else os.curdir), real))
+        elif os.path.isdir(given):
+            for base, _dirs, files in os.walk(given):
+                for name in files:
+                    real = os.path.join(base, name)
+                    targets.append((os.path.relpath(real, os.path.dirname(given.rstrip('/'))), real))
+        else:
+            # A path given as a symbolic link (an installed daemon often is one) is the file it
+            # points to; a link found inside a folder is still scanned as its own text.
+            targets.append((os.path.basename(given) if os.path.isabs(given) else given, os.path.realpath(given)))
+    return targets
+
+
+def git_lines(*args):
+    return subprocess.run(['git', '-C', ROOT, *args], check=True, capture_output=True, text=True).stdout.splitlines()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('paths', nargs='*')
+    parser.add_argument('--tracked', action='store_true')
+    parser.add_argument('--changed')
+    parser.add_argument('--exclude', action='append', default=[])
+    parser.add_argument('--terms')
+    parser.add_argument('--allowlist', default=os.path.join(ROOT, 'scripts', 'release', 'leak-allowlist'))
+    parser.add_argument('--json')
+    parser.add_argument('--summary', action='store_true')
+    parser.add_argument('--show', action='store_true')
+    parser.add_argument('--baseline', action='append', default=[])
+    parser.add_argument('--ocr', action='store_true')
+    args = parser.parse_args()
+    if args.ocr and not shutil.which('tesseract'):
+        parser.error('--ocr needs tesseract (brew install tesseract, or apt-get install tesseract-ocr)')
+
+    scanner = Scanner(load_terms(args.terms), load_allowlist(args.allowlist), args.show, args.ocr)
+    base = None
+    if args.baseline:
+        # The baseline first, so an image the upstream build already has is not read with OCR.
+        base = Scanner(scanner.terms, [], False)
+        for shown, real in collect(args.baseline):
+            base.scan_path(shown, real)
+        scanner.upstream_images = base.image_hashes
+    targets = []
+    if args.tracked:
+        targets += [(p, os.path.join(ROOT, p)) for p in git_lines('ls-files')]
+    if args.changed:
+        changed = git_lines('diff', '--name-only', '--diff-filter=ACMR', args.changed)
+        changed += git_lines('ls-files', '--others', '--exclude-standard')
+        targets += [(p, os.path.join(ROOT, p)) for p in sorted(set(changed))]
+    targets += collect(args.paths)
+    if not targets and args.changed:
+        print('leak-scan: no added or changed files (a change that only deletes passes)')
+        return 0
+    if not targets:
+        parser.error('nothing to scan: give --tracked, --changed BASE or paths')
+    for shown, real in targets:
+        if any(fnmatch.fnmatchcase(shown, g) for g in args.exclude):
+            continue
+        scanner.scan_path(shown, real)
+
+    findings = scanner.findings
+    upstream = 0
+    if base:
+        known = {}
+        for f in base.findings:
+            key = bundle_key(f)
+            if key:
+                known[key] = known.get(key, 0) + 1
+        kept = []
+        for f in findings:
+            key = bundle_key(f)
+            if key and known.get(key):
+                known[key] -= 1
+                upstream += 1
+            else:
+                kept.append(f)
+        findings = kept
+    for f in findings:
+        f.pop('_raw', None)
+    blocking = [f for f in findings if f['rule'] != 'private-term-warn']
+    if args.json:
+        with open(args.json, 'w', encoding='utf-8') as handle:
+            json.dump(findings, handle, indent=1)
+    by_rule, by_dir = {}, {}
+    for f in findings:
+        by_rule[f['rule']] = by_rule.get(f['rule'], 0) + 1
+        if f['rule'] != 'private-term-warn':
+            top = '/'.join(f['path'].split('/')[:2])
+            by_dir[top] = by_dir.get(top, 0) + 1
+    if not args.summary:
+        for f in findings:
+            print(f"{f['rule']}\t{f['path']}:{f['line']}\t{f['match']}")
+    files = len({f['path'].split(' (')[0] for f in blocking})
+    print(f'leak-scan: {len(targets)} files, {len(blocking)} findings in {files} files'
+          + (f", {len(findings) - len(blocking)} warnings" if len(findings) != len(blocking) else '')
+          + (f", {upstream} upstream (also in the baseline)" if args.baseline else '')
+          + (f"; {len(scanner.terms)} private terms" if scanner.terms else '; no private terms loaded'), file=sys.stderr)
+    for rule, count in sorted(by_rule.items(), key=lambda kv: -kv[1]):
+        print(f'  {rule}: {count}', file=sys.stderr)
+    if args.summary:
+        for top, count in sorted(by_dir.items(), key=lambda kv: -kv[1])[:25]:
+            print(f'  {top}: {count}', file=sys.stderr)
+    return 1 if blocking else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

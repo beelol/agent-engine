@@ -1,0 +1,13 @@
+# cargo-about: the Rust part of THIRD_PARTY_NOTICES.md, rendered by the shared licence check
+# (scripts/release/licenses). For a dual-licensed package the first accepted licence below is the
+# one shown. No `targets`: a library is built for every target, so every target counts.
+accepted = [
+  "Apache-2.0", "MIT", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC",
+  "Zlib", "Unicode-3.0", "CDLA-Permissive-2.0", "Unlicense", "BSL-1.0", "0BSD", "CC0-1.0",
+]
+ignore-build-dependencies = false
+ignore-dev-dependencies = true
+ignore-transitive-dependencies = false
+# The workspace crates are this project's own code: LICENSE-MIT and LICENSE-APACHE cover them.
+private = { ignore = true }
+workarounds = ["ring", "rustls"]

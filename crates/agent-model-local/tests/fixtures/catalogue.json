@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "about": "Coding models an application may pick on its own, starting with the Qwen coders. A model is eligible for automatic picks only when Ollama reports the tools capability and `verified.<harness>.status` is `passed`. `disk_bytes` and the geometry are used for models that are not installed; an installed model's own numbers always win. Sizes are the installed models' own (Ollama 0.34.2, Q4_K_M).",
+  "check": "A one-turn task through the real local harness that must create a file with the write tool, in a disposable repository, repeated three times. A model passes with three of three. Models are checked one at a time, smallest first, through the memory guard, and unloaded after their check.",
+  "models": [
+    {
+      "tag": "qwen3-coder:30b",
+      "tier": 1,
+      "parameters": 30532122624,
+      "disk_bytes": 18556700761,
+      "max_context": 262144,
+      "geometry": { "block_count": 48, "head_count_kv": 4, "key_length": 128, "value_length": 128 },
+      "verified": {
+        "opencode": { "status": "passed", "on": "2026-09-26", "harness_version": "1.15.13", "transport": "opencode serve", "ollama": "0.34.2", "attempts": "3 of 3", "context": 65536, "evidence": "transcripts of the opencode serve runs", "note": "created the file with the write tool three times of three" },
+        "codex": { "status": "passed", "on": "2026-09-26", "harness_version": "0.155.0-alpha.16.4", "transport": "codex exec --oss --local-provider ollama", "ollama": "0.34.2", "attempts": "3 of 3", "context": 65536, "evidence": "transcripts of the codex exec --oss runs", "note": "created the file with a shell command three times of three" }
+      },
+      "variants": [{
+        "runtime": "mlx",
+        "model": "qwen3-coder-30b-a3b-instruct-4bit",
+        "source": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+        "revision": "6e302ea604ad9ab206367e2c501d1571023e7b6d",
+        "quantization": "4bit",
+        "disk_bytes": 17197120751,
+        "max_context": 262144,
+        "geometry": { "block_count": 48, "head_count_kv": 4, "key_length": 128, "value_length": 128 },
+        "platforms": ["macos-arm64"],
+        "verified": {
+          "opencode": { "status": "passed", "on": "2026-10-24", "harness_version": "1.15.13", "runtime": "mlx-lm 0.32.2", "transport": "opencode serve via MLX-LM", "attempts": "1 of 1", "context": 65536, "evidence": "MLX-LM run record for qwen3-coder-30b-a3b-instruct-4bit", "note": "created the file with the write tool and ran the repository test" }
+        }
+      }]
+    },
+    {
+      "tag": "qwen2.5-coder:32b",
+      "tier": 1,
+      "parameters": 32763876352,
+      "disk_bytes": 19851349898,
+      "max_context": 32768,
+      "geometry": { "block_count": 64, "head_count_kv": 8, "key_length": 128, "value_length": 128 },
+      "verified": {
+        "opencode": { "status": "failed", "on": "2026-09-26", "harness_version": "1.15.13", "transport": "opencode serve", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the opencode serve runs", "note": "wrote its tool calls as text; nothing ran" },
+        "codex": { "status": "failed", "on": "2026-09-26", "harness_version": "0.155.0-alpha.16.4", "transport": "codex exec --oss --local-provider ollama", "ollama": "0.34.2", "attempts": "0 of 3", "context": 16384, "evidence": "transcripts of the codex exec --oss runs", "note": "wrote its tool calls as text; nothing ran" }
+      }
+    },
+    {
+      "tag": "qwen2.5-coder:14b",
+      "tier": 2,
+      "parameters": 14770033664,
+      "disk_bytes": 8988124298,
+      "max_context": 32768,
+      "geometry": { "block_count": 48, "head_count_kv": 8, "key_length": 128, "value_length": 128 },
+      "verified": {
+        "opencode": { "status": "failed", "on": "2026-09-26", "harness_version": "1.15.13", "transport": "opencode serve", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the opencode serve runs", "note": "wrote its tool calls as text, or said done without calling a tool; nothing ran" },
+        "codex": { "status": "failed", "on": "2026-09-26", "harness_version": "0.155.0-alpha.16.4", "transport": "codex exec --oss --local-provider ollama", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the codex exec --oss runs", "note": "wrote its tool calls as text; nothing ran" }
+      }
+    },
+    {
+      "tag": "qwen2.5-coder:7b",
+      "tier": 3,
+      "parameters": 7615616512,
+      "disk_bytes": 4683087561,
+      "max_context": 32768,
+      "geometry": { "block_count": 28, "head_count_kv": 4, "key_length": 128, "value_length": 128 },
+      "verified": {
+        "opencode": { "status": "failed", "on": "2026-09-26", "harness_version": "1.15.13", "transport": "opencode serve", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the opencode serve runs", "note": "said done without calling a tool; nothing was written" },
+        "codex": { "status": "failed", "on": "2026-09-26", "harness_version": "0.155.0-alpha.16.4", "transport": "codex exec --oss --local-provider ollama", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the codex exec --oss runs on the smaller models", "note": "said done without calling a tool; nothing was written" }
+      },
+      "variants": [{
+        "runtime": "mlx",
+        "model": "qwen2.5-coder-7b-instruct-4bit",
+        "source": "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit",
+        "revision": "019cc73c45c770444708a6dd8690c66243cc5c80",
+        "quantization": "4bit",
+        "disk_bytes": 4295890004,
+        "max_context": 32768,
+        "geometry": { "block_count": 28, "head_count_kv": 4, "key_length": 128, "value_length": 128 },
+        "platforms": ["macos-arm64"],
+        "verified": {
+          "opencode": { "status": "failed", "on": "2026-10-24", "harness_version": "1.15.13", "runtime": "mlx-lm 0.32.2", "transport": "opencode serve via MLX-LM", "attempts": "1 of 1", "context": 32768, "evidence": "MLX-LM run record for qwen2.5-coder-7b-instruct-4bit", "note": "completed without a tool call; no file was written and no test ran" }
+        }
+      }]
+    },
+    {
+      "tag": "qwen2.5-coder:3b",
+      "tier": 4,
+      "parameters": 3085938688,
+      "disk_bytes": 1929912626,
+      "max_context": 32768,
+      "geometry": { "block_count": 36, "head_count_kv": 2, "key_length": 128, "value_length": 128 },
+      "verified": {
+        "opencode": { "status": "failed", "on": "2026-09-26", "harness_version": "1.15.13", "transport": "opencode serve", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the opencode serve runs", "note": "wrote its tool calls as text, or said done without calling a tool; nothing ran" },
+        "codex": { "status": "failed", "on": "2026-09-26", "harness_version": "0.155.0-alpha.16.4", "transport": "codex exec --oss --local-provider ollama", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the codex exec --oss runs on the smaller models", "note": "said done without calling a tool; nothing was written" }
+      }
+    },
+    {
+      "tag": "qwen2.5-coder:1.5b",
+      "tier": 4,
+      "parameters": 1543714304,
+      "disk_bytes": 986062089,
+      "max_context": 32768,
+      "geometry": { "block_count": 28, "head_count_kv": 2, "key_length": 128, "value_length": 128 },
+      "verified": {
+        "opencode": { "status": "failed", "on": "2026-09-26", "harness_version": "1.15.13", "transport": "opencode serve", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the opencode serve runs", "note": "wrote its tool calls as text; nothing ran" },
+        "codex": { "status": "failed", "on": "2026-09-26", "harness_version": "0.155.0-alpha.16.4", "transport": "codex exec --oss --local-provider ollama", "ollama": "0.34.2", "attempts": "0 of 3", "context": 32768, "evidence": "transcripts of the codex exec --oss runs on the smaller models", "note": "said done without calling a tool; nothing was written" }
+      }
+    }
+  ],
+  "later_candidates": ["qwen3.5:35b-a3b", "gpt-oss:20b", "gpt-oss:120b", "devstral:24b", "qwen3:8b"]
+}

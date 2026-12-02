@@ -1,0 +1,9 @@
+# Secret scanning (gitleaks, in CI and locally with `gitleaks git . --config .gitleaks.toml`).
+# The default rules apply; the allowlist below names reviewed synthetic test values only.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The sample Sec-WebSocket-Key of RFC 6455, section 1.3, in a handshake test"
+regexTarget = "match"
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']

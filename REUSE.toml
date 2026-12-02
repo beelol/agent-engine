@@ -1,0 +1,12 @@
+version = 1
+SPDX-PackageName = "agent-engine"
+SPDX-PackageSupplier = "STATION 42 INTERACTIVE LLC"
+
+# The licence and copyright of every file in the repository, checked by `reuse lint`. The crates
+# declare the same licence in Cargo.toml. "override" also covers THIRD_PARTY_NOTICES.md, whose
+# quoted third-party texts keep their own terms and carry SPDX lines that are not this file's.
+[[annotations]]
+path = "**"
+precedence = "override"
+SPDX-FileCopyrightText = "STATION 42 INTERACTIVE LLC"
+SPDX-License-Identifier = "MIT OR Apache-2.0"

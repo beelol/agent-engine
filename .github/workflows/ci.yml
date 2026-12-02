@@ -1,0 +1,91 @@
+# Build, tests, lints, licences and leak scans. Run by hand only (Actions never start on their own;
+# the same checks run locally, see README.md). Actions are pinned to commit SHAs; tools are pinned
+# to exact versions.
+name: ci
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy (every crate, every target)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Clippy (agent-link-core without its default features)
+        run: cargo clippy --locked -p agent-link-core --no-default-features --all-targets -- -D warnings
+      - name: Build
+        run: cargo build --locked --workspace --all-targets
+      - name: Tests
+        run: cargo test --locked --workspace
+      - name: Tests (agent-link-core without its default features)
+        run: cargo test --locked -p agent-link-core --no-default-features
+
+  licences:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The shared licence check (github.com/beelol/license-check): cargo-deny (licences, bans,
+      # advisories, sources), cargo-about and reuse; THIRD_PARTY_NOTICES.md and
+      # docs/licenses/COVERAGE.md must be current. scripts/release/licenses runs the same commit.
+      - uses: beelol/license-check@852fecbb77446a136acc1b6f6b5933c11307ca27 # v1.0.0
+
+  leaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks (pinned, checksum verified)
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Secrets in the tree and in the new commits (gitleaks)
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          gitleaks dir . --no-banner --redact --config .gitleaks.toml
+          if [ -n "${BASE:-}" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ]; then
+            gitleaks git . --no-banner --redact --config .gitleaks.toml --log-opts="$BASE..HEAD"
+          else
+            gitleaks git . --no-banner --redact --config .gitleaks.toml --log-opts="-1"
+          fi
+      - name: Personal data in tracked files (leak-scan)
+        # The owner's names, hosts and project names, one per line, from a repository secret that
+        # is never committed. A finding prints the term's number, never its value; the reviewed
+        # exceptions are in scripts/release/leak-allowlist.
+        env:
+          OVERSEER_PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+        run: |
+          if [ -z "${OVERSEER_PRIVATE_TERMS:-}" ]; then echo "::warning::PRIVATE_TERMS is not set; private terms are not checked"; fi
+          python3 scripts/release/leak-scan --tracked

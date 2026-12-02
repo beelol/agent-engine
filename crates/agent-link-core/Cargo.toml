@@ -1,0 +1,45 @@
+[package]
+name = "agent-link-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Owner-confirmed device pairing, authenticated Noise framing, replay protection and revocation for a phone link. No application protocol."
+
+[dependencies]
+anyhow.workspace = true
+snow.workspace = true
+getrandom.workspace = true
+zeroize.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { workspace = true, optional = true }
+data-encoding.workspace = true
+hex.workspace = true
+rustix.workspace = true
+if-addrs.workspace = true
+gethostname.workspace = true
+
+[features]
+# The SQLite device store and the pairing flow built on it. An app that keeps its own device
+# store (for example one that pins a different rusqlite) can disable this and use the shared primitives only.
+default = ["store"]
+store = ["dep:rusqlite"]
+
+[[test]]
+name = "pairing"
+required-features = ["store"]
+
+[[test]]
+name = "security"
+required-features = ["store"]
+
+[[test]]
+name = "noise"
+required-features = ["store"]
+
+[dev-dependencies]
+tempfile.workspace = true

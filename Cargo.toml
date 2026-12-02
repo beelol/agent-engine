@@ -1,0 +1,55 @@
+[workspace]
+members = [
+    "crates/agent-harness",
+    "crates/agent-jsonrpc",
+    "crates/agent-model-core",
+    "crates/agent-model-local",
+    "crates/agent-model-openai",
+    "crates/agent-model-sqlite",
+    "crates/agent-link-core",
+    "crates/agent-link-ws",
+    "crates/agent-host",
+    "crates/agent-supervisor",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["STATION 42 INTERACTIVE LLC"]
+rust-version = "1.89"
+# Nothing is published to a registry until the owner decides to release.
+publish = false
+
+[workspace.dependencies]
+agent-model-core = { path = "crates/agent-model-core" }
+agent-model-openai = { path = "crates/agent-model-openai" }
+agent-link-core = { path = "crates/agent-link-core" }
+agent-link-ws = { path = "crates/agent-link-ws" }
+anyhow = "1"
+libc = "0.2"
+regex = "1"
+# 0.10.2 is the first release on curve25519-dalek 5.1 (RUSTSEC-2026-0620).
+snow = "0.10.2"
+getrandom = "0.3"
+zeroize = "1"
+sha2 = "0.10"
+data-encoding = "2"
+hex = "0.4"
+rustix = { version = "1", features = ["fs", "process"] }
+if-addrs = "0.15"
+gethostname = "1"
+mdns-sd = "0.22"
+tempfile = "3"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", features = ["sink"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+url = "2"
+# Loopback HTTP to Ollama; no TLS.
+ureq = { version = "2", default-features = false }
+

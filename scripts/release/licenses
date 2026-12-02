@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The licence check shared with beelol's other repositories (github.com/beelol/license-check), run
+# at the commit this repository's CI pins in its `uses: beelol/license-check@<commit>` line, so a
+# local run and CI run the same script. Its arguments and what it checks: that script's header.
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+pin=$(cat "$root"/.github/workflows/*.yml | sed -n -E 's/^ *(- )?uses: beelol\/license-check@([0-9a-f]{40}).*/\2/p' | sort -u)
+[ "$(echo "$pin" | wc -w)" -eq 1 ] || { echo "licenses: .github/workflows needs one beelol/license-check@<commit>" >&2; exit 2; }
+dir="$root/target/license-check/$pin"
+if [ ! -x "$dir/license-check" ]; then
+  rm -rf "$dir.part" && git init --quiet "$dir.part"
+  git -C "$dir.part" fetch --quiet --depth=1 https://github.com/beelol/license-check "$pin"
+  git -C "$dir.part" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+  mv "$dir.part" "$dir"
+fi
+exec "$dir/license-check" "$@"

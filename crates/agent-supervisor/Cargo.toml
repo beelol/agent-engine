@@ -1,0 +1,22 @@
+[package]
+name = "agent-supervisor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A per-run supervisor process: owns a child's pipes, records its output to append-only segment files and takes stdin and signal commands on a private control socket."
+
+[dependencies]
+anyhow.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "agent-supervisor"
+path = "src/main.rs"

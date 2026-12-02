@@ -1,0 +1,13 @@
+[package]
+name = "agent-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What coding-agent harnesses print, read without guessing: usage limits, scrubbed limit replies and secret redaction."
+
+[dependencies]
+regex.workspace = true
+serde_json.workspace = true

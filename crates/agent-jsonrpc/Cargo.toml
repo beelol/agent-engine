@@ -1,0 +1,12 @@
+[package]
+name = "agent-jsonrpc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "JSON-RPC 2.0 over a line stream, as coding-agent harnesses speak it on stdio (ACP, MCP's stdio transport, Codex's app server)."
+
+[dependencies]
+serde_json.workspace = true

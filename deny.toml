@@ -1,0 +1,35 @@
+# cargo-deny: licences, advisories, bans and sources for every package in Cargo.lock, on every
+# target and with every feature, run by the shared licence check (scripts/release/licenses, CI's
+# licences job). `all-features` below also sets the features the notices and the coverage count.
+# A dependency under a licence outside `allow` (copyleft, unknown or missing) fails the check.
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Permissive licences compatible with MIT OR Apache-2.0. about.toml accepts the same set, with
+# Apache-2.0 first.
+allow = [
+  "Apache-2.0", "MIT", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC",
+  "Zlib", "Unicode-3.0", "CDLA-Permissive-2.0", "Unlicense", "BSL-1.0", "0BSD", "CC0-1.0",
+]
+unused-allowed-license = "allow"
+
+[licenses.private]
+# The workspace crates are checked too: each declares MIT OR Apache-2.0.
+ignore = false
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

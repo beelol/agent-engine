@@ -1,0 +1,13 @@
+# Reviewed exceptions for scripts/release/leak-scan (the same scanner as Overseer's).
+# Format: <rule|*> <path-glob> [match-regex]  # reason (required)
+# Keep entries narrow: a path and, where possible, the exact synthetic value.
+
+# Copyright notices name their holder; the licences require them to stay.
+private-term LICENSE-MIT  # the copyright holder's name, the project's own licence line
+private-term LICENSES/MIT.txt  # the same licence text, as REUSE keeps it
+private-term REUSE.toml  # the copyright holder's name in the REUSE annotations and package supplier
+private-term Cargo.toml  # the copyright holder's name as the workspace's package author
+
+# Generated third-party notices quote upstream copyright lines and authors' addresses.
+private-term THIRD_PARTY_NOTICES.md  # generated third-party notices quote upstream copyright lines
+email THIRD_PARTY_NOTICES.md  # upstream authors' addresses inside third-party license texts

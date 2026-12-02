@@ -1,0 +1,21 @@
+[package]
+name = "agent-model-openai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Model discovery and chat over an OpenAI-compatible endpoint, loopback HTTP or HTTPS with a key."
+
+[dependencies]
+agent-model-core.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+serde_json.workspace = true
+axum = "0.8"
