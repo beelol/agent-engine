@@ -1,5 +1,7 @@
 # Reusable model host and phone link
 
+This is the design the crates were built from. [Built so far](#built-so-far) says what exists today; the `agent-hostd` program does not exist yet.
+
 ## Goal
 
 One Rust host can run on a Mac or a cloud machine, talk to an OpenAI-compatible model endpoint, and let a paired phone reach an application's daemon. Each application selects only the crates it needs. Its data, commands, and safety rules remain in its own repository.
@@ -12,9 +14,9 @@ The deployable unit is `agent-hostd` plus a configured inference server. On a Ma
 
 | Crate | Responsibility | Depends on |
 | --- | --- | --- |
-| `agent-model-core` (exists) | Model IDs, roles, chat types | No runtime |
-| `agent-model-openai` (exists) | `/v1/models` and chat calls; loopback HTTP or remote HTTPS with a key | Core, HTTP |
-| `agent-model-sqlite` (exists) | Save selected model IDs only | Core, SQLite |
+| `agent-model-core` | Model IDs, roles, chat types | No runtime |
+| `agent-model-openai` | `/v1/models` and chat calls; loopback HTTP or remote HTTPS with a key | Core, HTTP |
+| `agent-model-sqlite` | Save selected model IDs only | Core, SQLite |
 | `agent-model-local` | Ollama discovery, warm/load checks, and memory gate; never silently download a model | Core, local Ollama API |
 | `agent-link-core` | Host/device identities, owner-confirmed pairing, encrypted framing, replay protection, revocation, and limits | Crypto and storage, no app protocol |
 | `agent-link-ws` | WebSocket carrier, local discovery, reconnect address selection | Link core, network |
@@ -40,7 +42,7 @@ For a physical phone on the same network, the Mac advertises a fingerprint over 
 
 1. Extract the generic security and carrier boundary into `agent-link-core` and `agent-link-ws`. Run the pairing, security, reconnect, and fixture tests against the extracted code.
 2. Add an application dispatcher to `agent-host`. Pair a native phone app to the Mac and replace any simulator-only loopback address. Keep each application's data inside that application.
-3. Adapt Overseer's gateway to the shared link core after its current phone-remote work is stable. Keep its request classes, approval flow, event journal, and UI in Overseer. Add a relay only after the direct local connection passes end-to-end tests.
+3. Move Overseer's gateway onto the shared link core. Keep its request classes, approval flow, event journal, and UI in Overseer. Add a relay only after the direct local connection passes end-to-end tests.
 
 ## Verification gates
 
@@ -55,8 +57,6 @@ For a physical phone on the same network, the Mac advertises a fingerprint over 
 
 A native phone app has paired over the link in the simulator, on loopback and over the LAN address with Bonjour. `agent-link-ws` can reach a host through a relay: the host keeps an outbound control connection, and devices use `/via/<host id>/pair|session`. Relayed sessions run the same pairing and Noise handshake, so a relay forwards ciphertext only. No relay is part of this workspace.
 
-Overseer's gateway imports the byte-identical helpers (base32 encode, local-range rules and address list, Noise hex, psk_from_secret and seal) from `agent-link-core`, default features off, in pull request beelol/overseer#179. Overseer keeps its own base32 decode, host name, unhex, Opener, prologues and frame versions because they behave differently.
+Overseer's gateway imports the byte-identical helpers (base32 encode, local-range rules and address list, Noise hex, psk_from_secret and seal) from `agent-link-core` with its default features off. Overseer keeps its own base32 decode, host name, unhex, Opener, prologues and frame versions because they behave differently.
 
-Not done: moving other applications' pairing and device stores onto the shared crates, which would need their SQLite versions aligned and stored pairings migrated. `agent-hostd` does not exist. Pairing from a physical iPhone has not been run.
-
-This document defines the extraction; the section above records what is implemented.
+Not done: Overseer still has its own pairing and device store. `agent-hostd` does not exist. Pairing from a physical iPhone has not been run.

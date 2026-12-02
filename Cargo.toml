@@ -19,7 +19,7 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["STATION 42 INTERACTIVE LLC"]
 rust-version = "1.89"
-# Nothing is published to a registry until the owner decides to release.
+# Not published to crates.io yet; use the Git repository.
 publish = false
 
 [workspace.dependencies]

@@ -6,10 +6,9 @@ types (through `FrameBinding`), its method table, its dispatcher and its data di
 
 ## Provenance
 
-The Overseer fixture in `tests/vectors/overseer-noise.json` keeps its source's keys, payloads,
-handshake messages, hashes and frames byte for byte; only its `spec` label is described in place
-(`Overseer gateway protocol 1`) instead of naming a document outside this repository. The other
-fixtures in `tests/vectors/` are regenerated from it with
+The fixture in `tests/vectors/overseer-noise.json` has the keys, payloads, handshake messages,
+hashes and frames of Overseer's phone gateway (protocol 1), byte for byte. The other fixtures in
+`tests/vectors/` are regenerated from it with
 `cargo run -p agent-link-core --example vectors -- <prologue> "<spec name>"`. Fixture private
 keys are deterministic test material only.
 
@@ -44,7 +43,7 @@ per device and request id across host runs.
 
 `cargo test -p agent-link-core`: config, base32, host id, local ranges, method classes, pairing
 (pinning, owner confirmation, expiry, failure budget, foreign codes), vectors for two prologues
-(Overseer's and a generic application's) with production handshakes, and the ported security
-suite (identity file safety, replay and revocation across store restarts, wrong host or key,
+(Overseer's and a generic application's) with production handshakes, and the security suite
+(identity file safety, replay and revocation across store restarts, wrong host or key,
 frame ordering and poisoning, credential exclusion from every envelope, concurrent key creation,
 size limits, ledger).
