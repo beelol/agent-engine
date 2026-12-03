@@ -12,12 +12,11 @@ description = "WebSocket carrier, local listener, pairing confirmation and disco
 agent-link-core.workspace = true
 anyhow.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-getrandom.workspace = true
 mdns-sd.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "time"] }
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
