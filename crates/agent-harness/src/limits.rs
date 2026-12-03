@@ -13,9 +13,10 @@ fn window_label(minutes: i64) -> String {
         300 => "5 hours".into(),
         10080 => "week".into(),
         1440 => "day".into(),
-        m if m % 1440 == 0 => format!("{} days", m / 1440),
-        m if m % 60 == 0 => format!("{} hours", m / 60),
-        m => format!("{m} min"),
+        minutes if minutes % 1440 == 0 => format!("{} days", minutes / 1440),
+        minutes if minutes % 60 == 0 => format!("{} hours", minutes / 60),
+
+        minutes => format!("{minutes} min"),
     }
 }
 
@@ -33,6 +34,7 @@ fn newest_rollout(codex_home: &Path) -> Option<PathBuf> {
             if visited > 20000 {
                 break;
             }
+
             let p = e.path();
             let Ok(meta) = e.metadata() else { continue };
             if meta.is_dir() {
@@ -49,6 +51,7 @@ fn newest_rollout(codex_home: &Path) -> Option<PathBuf> {
             }
         }
     }
+
     best.map(|(_, p)| p)
 }
 
@@ -56,45 +59,82 @@ fn newest_rollout(codex_home: &Path) -> Option<PathBuf> {
 pub fn codex_limits(codex_home: &Path) -> Option<Value> {
     let file = newest_rollout(codex_home)?;
     let text = std::fs::read_to_string(&file).ok()?;
-    let line = text
+
+    let newest = text
         .lines()
         .rev()
-        .find(|l| l.contains("\"token_count\"") && l.contains("\"rate_limits\""))?;
-    let v: Value = serde_json::from_str(line).ok()?;
-    let rl = &v["payload"]["rate_limits"];
+        .find(|line| line.contains("\"token_count\"") && line.contains("\"rate_limits\""))?;
+    let event: Value = serde_json::from_str(newest).ok()?;
+    let limits = &event["payload"]["rate_limits"];
+
     let mut windows = Vec::new();
     for key in ["primary", "secondary"] {
-        let w = &rl[key];
-        if let Some(pct) = w["used_percent"].as_f64() {
-            windows.push(json!({"label": window_label(w["window_minutes"].as_i64().unwrap_or(0)), "used": pct / 100.0, "resets_at_ms": w["resets_at"].as_i64().map(|s| s * 1000)}));
-        }
+        let window = &limits[key];
+        let Some(used_percent) = window["used_percent"].as_f64() else {
+            continue;
+        };
+
+        let minutes = window["window_minutes"].as_i64().unwrap_or(0);
+        let resets_at_ms = window["resets_at"].as_i64().map(|seconds| seconds * 1000);
+        windows.push(json!({
+            "label": window_label(minutes),
+            "used": used_percent / 100.0,
+            "resets_at_ms": resets_at_ms,
+        }));
     }
-    let observed = std::fs::metadata(&file)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as i64);
-    Some(
-        json!({"reported": true, "source": "Codex session log", "plan": rl["plan_type"], "windows": windows, "observed_ms": observed,
-        "limited": rl["rate_limit_reached_type"].is_string()}),
-    )
+
+    Some(json!({
+        "reported": true,
+        "source": "Codex session log",
+        "plan": limits["plan_type"],
+        "windows": windows,
+        "observed_ms": modified_ms(&file),
+        "limited": limits["rate_limit_reached_type"].is_string(),
+    }))
+}
+
+/// When `file` was last written, in milliseconds since 1970.
+fn modified_ms(file: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(file).ok()?.modified().ok()?;
+    let since_1970 = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+
+    Some(since_1970.as_millis() as i64)
 }
 
 /// Normalizes a Claude `rate_limit_info` (as recorded by the adapter).
 pub fn claude_limits(info: &Value, observed_ms: i64) -> Value {
     let mut windows = Vec::new();
-    if let Some(map) = info["unifiedWindows"].as_object() {
-        for (key, w) in map {
+
+    if let Some(reported) = info["unifiedWindows"].as_object() {
+        for (key, window) in reported {
+            let Some(used) = window["utilization"].as_f64() else {
+                continue;
+            };
+
             let label = match key.as_str() {
                 "five_hour" => "5 hours".to_string(),
                 "seven_day" => "week".to_string(),
                 "seven_day_opus" => "week (Opus)".to_string(),
-                k => k.replace('_', " "),
+                other => other.replace('_', " "),
             };
-            if let Some(u) = w["utilization"].as_f64() {
-                windows.push(json!({"label": label, "used": u, "resets_at_ms": w["resetsAt"].as_i64().map(|s| s * 1000)}));
-            }
+            let resets_at_ms = window["resetsAt"].as_i64().map(|seconds| seconds * 1000);
+            windows.push(json!({
+                "label": label,
+                "used": used,
+                "resets_at_ms": resets_at_ms,
+            }));
         }
     }
-    json!({"reported": true, "source": "Claude rate_limit_event", "windows": windows, "observed_ms": observed_ms, "status": info["status"], "limited": info["status"] != "allowed" && info["status"].is_string()})
+
+    let status = &info["status"];
+    let limited = status.is_string() && *status != "allowed";
+
+    json!({
+        "reported": true,
+        "source": "Claude rate_limit_event",
+        "windows": windows,
+        "observed_ms": observed_ms,
+        "status": status,
+        "limited": limited,
+    })
 }
