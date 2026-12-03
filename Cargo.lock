@@ -51,13 +51,10 @@ version = "0.1.0"
 dependencies = [
  "agent-link-core",
  "agent-link-ws",
- "agent-model-core",
- "agent-model-openai",
  "anyhow",
  "serde",
  "serde_json",
  "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -94,7 +91,6 @@ dependencies = [
  "agent-link-core",
  "anyhow",
  "futures-util",
- "getrandom 0.3.4",
  "mdns-sd",
  "serde",
  "serde_json",

@@ -28,6 +28,7 @@ agent-model-openai = { path = "crates/agent-model-openai" }
 agent-link-core = { path = "crates/agent-link-core" }
 agent-link-ws = { path = "crates/agent-link-ws" }
 anyhow = "1"
+axum = "0.8"
 libc = "0.2"
 regex = "1"
 # 0.10.2 is the first release on curve25519-dalek 5.1 (RUSTSEC-2026-0620).
@@ -48,7 +49,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+# Each crate names the tokio features it uses.
+tokio = "1"
 url = "2"
 # Loopback HTTP to Ollama; no TLS.
 ureq = { version = "2", default-features = false }

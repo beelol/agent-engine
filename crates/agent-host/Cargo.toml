@@ -11,12 +11,9 @@ description = "Assembles a paired-device gateway with an application-supplied di
 [dependencies]
 agent-link-core.workspace = true
 agent-link-ws.workspace = true
-agent-model-core.workspace = true
-agent-model-openai.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 tempfile.workspace = true

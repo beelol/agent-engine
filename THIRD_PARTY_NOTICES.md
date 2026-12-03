@@ -6479,40 +6479,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Used by:
 
-- <a id="rust-tokio-macros-2.7.2"></a>tokio-macros 2.7.2
-
-~~~~text
-MIT License
-
-Copyright (c) 2019 Yoshua Wuyts
-Copyright (c) Tokio Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-~~~~
-
-<a id="rust-text-65"></a>
-
-### MIT License
-
-Used by:
-
 - <a id="rust-sqlite-wasm-rs-0.6.3"></a>sqlite-wasm-rs 0.6.3
 
 ~~~~text
@@ -6540,7 +6506,7 @@ SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-66"></a>
+<a id="rust-text-65"></a>
 
 ### MIT License
 
@@ -6573,7 +6539,7 @@ SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-67"></a>
+<a id="rust-text-66"></a>
 
 ### MIT License
 
@@ -6603,7 +6569,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-68"></a>
+<a id="rust-text-67"></a>
 
 ### MIT License
 
@@ -6636,7 +6602,7 @@ SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-69"></a>
+<a id="rust-text-68"></a>
 
 ### MIT License
 
@@ -6671,7 +6637,7 @@ DEALINGS IN THE SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-70"></a>
+<a id="rust-text-69"></a>
 
 ### MIT License
 
@@ -6703,7 +6669,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~
 
-<a id="rust-text-71"></a>
+<a id="rust-text-70"></a>
 
 ### MIT License
 
@@ -6736,7 +6702,7 @@ SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-72"></a>
+<a id="rust-text-71"></a>
 
 ### MIT License
 
@@ -6770,7 +6736,7 @@ THE SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-73"></a>
+<a id="rust-text-72"></a>
 
 ### MIT License
 
@@ -6804,7 +6770,7 @@ SOFTWARE.
 
 ~~~~
 
-<a id="rust-text-74"></a>
+<a id="rust-text-73"></a>
 
 ### MIT License
 
@@ -6836,7 +6802,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~
 
-<a id="rust-text-75"></a>
+<a id="rust-text-74"></a>
 
 ### Unicode License v3
 
@@ -6887,7 +6853,7 @@ authorization of the copyright holder.
 
 ~~~~
 
-<a id="rust-text-76"></a>
+<a id="rust-text-75"></a>
 
 ### Unicode License v3
 
@@ -6962,7 +6928,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 ~~~~
 
-<a id="rust-text-77"></a>
+<a id="rust-text-76"></a>
 
 ### zlib License
 
