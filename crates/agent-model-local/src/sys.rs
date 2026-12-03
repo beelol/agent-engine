@@ -3,7 +3,7 @@
 //! kernel directly; Linux reads `/proc`. Nothing here is tuned to one machine, and what cannot be
 //! read is reported as unknown, never as zero.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
@@ -25,6 +25,7 @@ impl Pressure {
             "normal" => Self::Normal,
             "warn" => Self::Warn,
             "critical" => Self::Critical,
+
             _ => Self::Unknown,
         }
     }
@@ -48,18 +49,22 @@ pub struct Memory {
 /// (`{"total": bytes, "available": bytes, "pressure": "normal|warn|critical", "level": percent}`), so
 /// tests can describe other machines and squeeze memory.
 pub fn fixture(path: &Path) -> Result<Memory> {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-    let total = v["total"]
-        .as_u64()
-        .ok_or_else(|| anyhow!("memory fixture needs total"))?;
-    let available = v["available"]
-        .as_u64()
-        .ok_or_else(|| anyhow!("memory fixture needs available"))?;
+    let text = std::fs::read_to_string(path)?;
+    let machine: Value = serde_json::from_str(&text)?;
+
+    let Some(total) = machine["total"].as_u64() else {
+        bail!("memory fixture needs total");
+    };
+    let Some(available) = machine["available"].as_u64() else {
+        bail!("memory fixture needs available");
+    };
+    let pressure = machine["pressure"].as_str().unwrap_or("normal");
+
     Ok(Memory {
         total,
         available,
-        pressure: Pressure::parse(v["pressure"].as_str().unwrap_or("normal")),
-        level: v["level"].as_i64(),
+        pressure: Pressure::parse(pressure),
+        level: machine["level"].as_i64(),
         source: format!("fixture {}", path.display()),
     })
 }
@@ -81,6 +86,7 @@ fn sysctl<T: Copy>(name: &str) -> Result<T> {
     if rc != 0 || len != std::mem::size_of::<T>() {
         bail!("sysctl {name}: {}", std::io::Error::last_os_error());
     }
+
     Ok(value)
 }
 
@@ -103,6 +109,7 @@ pub fn read() -> Result<Memory> {
     if rc != 0 {
         bail!("host_statistics64 failed with {rc}");
     }
+
     // `vm_stat` prints "Pages free" without the speculative pages; the same is done here so the
     // numbers can be compared with it.
     let free = (stats.free_count as u64).saturating_sub(stats.speculative_count as u64);
@@ -114,6 +121,7 @@ pub fn read() -> Result<Memory> {
         Ok(4) => Pressure::Critical,
         _ => Pressure::Unknown,
     };
+
     Ok(Memory {
         total,
         available,
@@ -129,6 +137,7 @@ pub fn read() -> Result<Memory> {
     let pressure = std::fs::read_to_string("/proc/pressure/memory")
         .map(|t| parse_psi(&t))
         .unwrap_or(Pressure::Unknown);
+
     Ok(Memory {
         total,
         available,
@@ -145,41 +154,47 @@ pub fn read() -> Result<Memory> {
 
 /// `MemTotal` and `MemAvailable` from `/proc/meminfo`, in bytes.
 pub fn parse_meminfo(text: &str) -> Result<(u64, u64)> {
-    let field = |name: &str| -> Option<u64> {
-        text.lines()
-            .find_map(|l| l.strip_prefix(name))
-            .and_then(|rest| {
-                rest.trim()
-                    .trim_end_matches("kB")
-                    .trim()
-                    .parse::<u64>()
-                    .ok()
-            })
-            .map(|kb| kb * 1024)
-    };
-    match (field("MemTotal:"), field("MemAvailable:")) {
-        (Some(t), Some(a)) => Ok((t, a)),
+    let total = meminfo_bytes(text, "MemTotal:");
+    let available = meminfo_bytes(text, "MemAvailable:");
+
+    match (total, available) {
+        (Some(total), Some(available)) => Ok((total, available)),
         _ => bail!("/proc/meminfo has no MemTotal or MemAvailable"),
     }
+}
+
+/// One field of `/proc/meminfo`, which gives it in kB, in bytes.
+fn meminfo_bytes(text: &str, name: &str) -> Option<u64> {
+    let rest = text.lines().find_map(|line| line.strip_prefix(name))?;
+    let number = rest.trim().trim_end_matches("kB").trim();
+    let kilobytes: u64 = number.parse().ok()?;
+
+    Some(kilobytes * 1024)
 }
 
 /// Pressure from Linux PSI (`/proc/pressure/memory`): the share of the last ten seconds in which
 /// all tasks (`full`) or some task (`some`) stalled on memory. 5% or more of `full` is critical,
 /// 5% or more of `some` is a warning.
 pub fn parse_psi(text: &str) -> Pressure {
-    let avg10 = |kind: &str| -> Option<f64> {
-        text.lines()
-            .find(|l| l.starts_with(kind))?
-            .split_whitespace()
-            .find_map(|f| f.strip_prefix("avg10="))
-            .and_then(|v| v.parse().ok())
-    };
-    match (avg10("some"), avg10("full")) {
+    let some = psi_avg10(text, "some");
+    let full = psi_avg10(text, "full");
+
+    match (some, full) {
         (_, Some(full)) if full >= 5.0 => Pressure::Critical,
         (Some(some), _) if some >= 5.0 => Pressure::Warn,
         (Some(_), _) => Pressure::Normal,
         _ => Pressure::Unknown,
     }
+}
+
+/// The `avg10` value of the PSI line that starts with `kind` (`some` or `full`).
+fn psi_avg10(text: &str, kind: &str) -> Option<f64> {
+    let line = text.lines().find(|line| line.starts_with(kind))?;
+    let value = line
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix("avg10="))?;
+
+    value.parse().ok()
 }
 
 /// Free bytes on the filesystem holding `path` (its nearest existing parent), for downloads.
@@ -189,11 +204,13 @@ pub fn disk_free(path: &Path) -> Option<u64> {
     while !at.exists() {
         at = at.parent()?;
     }
+
     let c = std::ffi::CString::new(at.as_os_str().to_string_lossy().as_bytes()).ok()?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
         return None;
     }
+
     Some(s.f_bavail as u64 * s.f_frsize as u64)
 }
 
