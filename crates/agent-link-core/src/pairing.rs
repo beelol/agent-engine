@@ -39,6 +39,7 @@ impl PairingOffer {
         );
         let mut secret = Zeroizing::new([0; 16]);
         getrandom::fill(secret.as_mut()).map_err(|e| anyhow!("random source failed: {e}"))?;
+
         Ok(Self {
             secret,
             host_public: host.public,
@@ -64,6 +65,7 @@ impl PairingOffer {
             bytes.push(address.len() as u8);
             bytes.extend_from_slice(address.as_bytes());
         }
+
         format!("{}-{}", self.prefix, base32::encode(&bytes))
     }
 
@@ -127,12 +129,14 @@ impl ClientCredential {
             addresses.push(String::from_utf8_lossy(address).into_owned());
             offset += len;
         }
+
         ensure!(offset == bytes.len(), "trailing pairing bytes");
         let host_public = bytes[1..33].try_into()?;
         let port = u16::from_be_bytes([bytes[49], bytes[50]]);
         let mut private = Zeroizing::new([0; 32]);
         getrandom::fill(private.as_mut()).map_err(|e| anyhow!("random source failed: {e}"))?;
         let public = noise::public_of(&private)?;
+
         Ok((
             Self {
                 private,
@@ -148,6 +152,7 @@ impl ClientCredential {
     pub fn restore(host_public: [u8; 32], private: [u8; 32]) -> Result<Self> {
         let private = Zeroizing::new(private);
         let public = noise::public_of(&private)?;
+
         Ok(Self {
             private,
             public,
@@ -160,15 +165,19 @@ impl ClientCredential {
     pub fn private_key_for_secure_storage(&self) -> &[u8; 32] {
         &self.private
     }
+
     pub fn host_public_key(&self) -> &[u8; 32] {
         &self.host_public
     }
+
     pub fn public_key(&self) -> &[u8; 32] {
         &self.public
     }
+
     pub fn host_id(&self) -> &HostId {
         &self.host_id
     }
+
     /// The device identity the host records: SHA-256 of the device's public key as hex.
     pub fn client_id(&self) -> String {
         noise::fingerprint(&self.public)
@@ -229,6 +238,7 @@ impl ClientCredential {
         let mut first = vec![0; 4096];
         let n = state.write_message(&serde_json::to_vec(&hello)?, &mut first)?;
         first.truncate(n);
+
         Ok((
             ClientHandshake {
                 state,
@@ -278,6 +288,7 @@ impl ClientHandshake {
                 && welcome.protocol_major == self.config.protocol_major,
             "host identity or protocol changed"
         );
+
         NoiseSession::new(self.state, self.host_id, self.client_id, &self.config, true)
     }
 }
@@ -313,6 +324,7 @@ impl PendingHandshake {
         } else {
             offer.failures += 1;
         }
+
         result
     }
 
@@ -332,6 +344,7 @@ impl PendingHandshake {
         );
         ensure!(store.host_id() == &self.hello.host_id, "wrong host store");
         store.register(&self.public, &self.hello.name, self.hello.counter)?;
+
         self.finish()
     }
 
@@ -346,15 +359,18 @@ impl PendingHandshake {
         ensure!(store.host_id() == host.host_id(), "wrong host store");
         let pending = Self::receive(config, host, None, first, Instant::now())?;
         store.accept_counter(&pending.public, pending.hello.counter)?;
+
         pending.finish()
     }
 
     pub fn client_id(&self) -> &str {
         &self.hello.client_id
     }
+
     pub fn client_name(&self) -> &str {
         &self.hello.name
     }
+
     pub fn client_public_key(&self) -> &[u8; 32] {
         &self.public
     }
@@ -385,6 +401,7 @@ impl PendingHandshake {
                 && hello.name.len() <= 256,
             "invalid authenticated hello"
         );
+
         Ok(Self {
             state,
             hello,
@@ -412,6 +429,7 @@ impl PendingHandshake {
             &self.config,
             false,
         )?;
+
         Ok((session, second))
     }
 }

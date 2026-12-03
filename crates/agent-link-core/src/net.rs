@@ -10,7 +10,9 @@ pub fn is_local_range(ip: IpAddr) -> bool {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_local_range(IpAddr::V4(v4));
             }
+
             let first = v6.segments()[0];
+
             v6.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
         }
     }
@@ -30,6 +32,7 @@ impl Cidr {
         if len > 32 {
             return None;
         }
+
         Some(Self {
             base: addr.parse().ok()?,
             len,
@@ -47,7 +50,9 @@ impl Cidr {
         if self.len == 0 {
             return true;
         }
+
         let mask = u32::MAX << (32 - self.len as u32);
+
         (u32::from(v4) & mask) == (u32::from(self.base) & mask)
     }
 }
@@ -69,10 +74,12 @@ pub fn local_addresses() -> Vec<String> {
             }
         }
     }
+
     out.sort_by_key(|ip| (ip.is_loopback(), ip.is_link_local(), *ip));
     if !out.iter().any(|ip| ip.is_loopback()) {
         out.push(Ipv4Addr::LOCALHOST);
     }
+
     out.into_iter().map(|ip| ip.to_string()).collect()
 }
 

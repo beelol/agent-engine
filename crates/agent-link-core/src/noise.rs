@@ -43,6 +43,7 @@ pub fn public_of(private: &[u8; 32]) -> Result<[u8; 32]> {
         .resolve_dh(&snow::params::DHChoice::Curve25519)
         .ok_or_else(|| anyhow!("missing curve"))?;
     dh.set(private);
+
     Ok(dh.pubkey().try_into()?)
 }
 
@@ -65,6 +66,7 @@ pub fn handshake(
     if let Some(psk) = psk {
         builder = builder.psk(1, psk)?;
     }
+
     Ok(if let Some(remote) = remote {
         builder.remote_public_key(remote)?.build_initiator()?
     } else {
@@ -83,6 +85,7 @@ pub fn seal(transport: &mut TransportState, message: &[u8]) -> Result<Vec<Vec<u8
         out.truncate(n);
         return Ok(vec![out]);
     }
+
     while let Some(chunk) = chunks.next() {
         let mut plain = Vec::with_capacity(chunk.len() + 1);
         plain.push(if chunks.peek().is_some() { 0 } else { 1 });
@@ -92,6 +95,7 @@ pub fn seal(transport: &mut TransportState, message: &[u8]) -> Result<Vec<Vec<u8
         out.truncate(n);
         frames.push(out);
     }
+
     Ok(frames)
 }
 
@@ -107,6 +111,7 @@ impl Opener {
         Self {
             pending: Vec::new(),
             limit,
+
             failed: false,
         }
     }
@@ -122,6 +127,7 @@ impl Opener {
             self.failed = true;
             self.pending.clear();
         }
+
         result
     }
 
@@ -141,6 +147,7 @@ impl Opener {
             "message too large"
         );
         self.pending.extend_from_slice(chunk);
+
         Ok(if *flag == 1 {
             Some(std::mem::take(&mut self.pending))
         } else {
@@ -156,6 +163,7 @@ pub trait FrameBinding {
     fn bound_host_id(&self) -> Option<&HostId> {
         None
     }
+
     /// The protocol major named inside the frame, when the frame carries one.
     fn bound_protocol_major(&self) -> Option<u16> {
         None
@@ -210,15 +218,19 @@ impl NoiseSession {
     pub fn host_id(&self) -> &HostId {
         &self.host_id
     }
+
     pub fn client_id(&self) -> &str {
         &self.client_id
     }
+
     pub fn protocol_major(&self) -> u16 {
         self.protocol_major
     }
+
     pub fn is_initiator(&self) -> bool {
         self.initiator
     }
+
     pub fn is_closed(&self) -> bool {
         self.failed
     }
@@ -238,6 +250,7 @@ impl NoiseSession {
         if result.is_err() {
             self.failed = true;
         }
+
         result
     }
 
@@ -259,12 +272,14 @@ impl NoiseSession {
         if result.is_err() {
             self.failed = true;
         }
+
         result
     }
 
     pub fn write_client<T: Serialize + FrameBinding>(&mut self, frame: &T) -> Result<Vec<Vec<u8>>> {
         self.check_direction(true)?;
         self.check_binding(frame)?;
+
         self.write(frame)
     }
 
@@ -277,12 +292,14 @@ impl NoiseSession {
         if let Some(frame) = &result {
             self.check_binding(frame)?;
         }
+
         Ok(result)
     }
 
     pub fn write_host<T: Serialize + FrameBinding>(&mut self, frame: &T) -> Result<Vec<Vec<u8>>> {
         self.check_direction(false)?;
         self.check_binding(frame)?;
+
         self.write(frame)
     }
 
@@ -295,6 +312,7 @@ impl NoiseSession {
         if let Some(frame) = &result {
             self.check_binding(frame)?;
         }
+
         Ok(result)
     }
 
@@ -318,10 +336,12 @@ impl NoiseSession {
             self.failed = true;
             anyhow::bail!("protocol changed");
         }
+
         if frame.bound_host_id().is_some_and(|id| *id != self.host_id) {
             self.failed = true;
             anyhow::bail!("frame belongs to another host");
         }
+
         Ok(())
     }
 
@@ -331,6 +351,7 @@ impl NoiseSession {
             self.failed = true;
             anyhow::bail!("wrong direction");
         }
+
         Ok(())
     }
 }

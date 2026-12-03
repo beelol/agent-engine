@@ -14,8 +14,10 @@ pub(crate) fn secure_directory(path: &Path) -> Result<()> {
     match DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+
         Err(error) => return Err(error.into()),
     }
+
     let meta = fs::symlink_metadata(path)?;
     ensure!(
         meta.is_dir()
@@ -24,6 +26,7 @@ pub(crate) fn secure_directory(path: &Path) -> Result<()> {
             && meta.uid() == rustix::process::geteuid().as_raw(),
         "unsafe identity directory"
     );
+
     Ok(())
 }
 
@@ -35,6 +38,7 @@ pub(crate) fn validate_private_file(file: &File) -> Result<()> {
             && meta.uid() == rustix::process::geteuid().as_raw(),
         "unsafe private file"
     );
+
     Ok(())
 }
 
@@ -69,14 +73,17 @@ impl HostIdentity {
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                     Err(error) => return Err(error.into()),
                 }
+
                 File::open(data_dir)?.sync_all()?;
                 Ok(())
             })();
             if temporary.exists() {
                 fs::remove_file(&temporary)?;
             }
+
             creation?;
         }
+
         let mut file = OpenOptions::new()
             .read(true)
             .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
@@ -87,6 +94,7 @@ impl HostIdentity {
         file.read_exact(private.as_mut())?;
         let public = noise::public_of(&private)?;
         let host_id = HostId::from_public_key(&public);
+
         Ok(Self {
             private,
             public,
@@ -97,6 +105,7 @@ impl HostIdentity {
     pub fn host_id(&self) -> &HostId {
         &self.host_id
     }
+
     pub fn public_key(&self) -> &[u8; 32] {
         &self.public
     }

@@ -19,6 +19,7 @@ impl HostId {
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
             "host id must be 64 lowercase hex characters"
         );
+
         Ok(Self(value))
     }
 

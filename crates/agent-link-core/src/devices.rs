@@ -60,6 +60,7 @@ impl DeviceStore {
         if !has_owner {
             conn.execute_batch("ALTER TABLE remote_requests ADD COLUMN run_id TEXT;")?;
         }
+
         Ok(Self {
             conn,
             host_id: host_id.clone(),
@@ -81,6 +82,7 @@ impl DeviceStore {
             [self.host_id.as_str()],
         )?;
         self.run_id = Some(crate::noise::hex(&nonce));
+
         Ok(())
     }
 
@@ -90,6 +92,7 @@ impl DeviceStore {
             "invalid device"
         );
         self.conn.execute("INSERT INTO gateway_devices(host_id, public_key, name, last_counter) VALUES(?1,?2,?3,?4)", params![self.host_id.as_str(), key.as_slice(), name, counter])?;
+
         Ok(())
     }
 
@@ -97,6 +100,7 @@ impl DeviceStore {
         ensure!(counter > 0, "invalid counter");
         let changed = self.conn.execute("UPDATE gateway_devices SET last_counter=?3 WHERE host_id=?1 AND public_key=?2 AND revoked=0 AND last_counter<?3", params![self.host_id.as_str(), key.as_slice(), counter])?;
         ensure!(changed == 1, "unknown, revoked or replayed device");
+
         Ok(())
     }
 
@@ -118,6 +122,7 @@ impl DeviceStore {
                 return self.revoke(&key);
             }
         }
+
         Ok(false)
     }
 
@@ -134,6 +139,7 @@ impl DeviceStore {
                 revoked: row.get::<_, i64>(3)? != 0,
             })
         })?;
+
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -150,6 +156,7 @@ impl DeviceStore {
                 out.push((key, id));
             }
         }
+
         Ok(out)
     }
 
@@ -163,6 +170,7 @@ impl DeviceStore {
                 return Ok(true);
             }
         }
+
         Ok(false)
     }
 
@@ -176,11 +184,13 @@ impl DeviceStore {
         if changed == 1 {
             return Ok(Claim::New);
         }
+
         let (stored_hash, outcome, owner): (String, Option<String>, Option<String>) = self.conn.query_row("SELECT request_hash,outcome,run_id FROM remote_requests WHERE host_id=?1 AND device_id=?2 AND request_id=?3", params![self.host_id.as_str(), device, request], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)))?;
         ensure!(
             stored_hash == hash,
             "request ID reused for different intent"
         );
+
         match outcome {
             Some(outcome) => Ok(Claim::Recorded(serde_json::from_str(&outcome)?)),
             None => Ok(Claim::Unfinished {
@@ -197,6 +207,7 @@ impl DeviceStore {
     ) -> Result<()> {
         let changed = self.conn.execute("UPDATE remote_requests SET outcome=?4 WHERE host_id=?1 AND device_id=?2 AND request_id=?3 AND outcome IS NULL AND run_id=?5", params![self.host_id.as_str(), device, request, serde_json::to_string(outcome)?, self.run_id])?;
         ensure!(changed == 1, "request belongs to an interrupted link run");
+
         Ok(())
     }
 }

@@ -35,6 +35,7 @@ impl LinkConfig {
             pairing_window: Duration::from_secs(120),
             confirm_timeout: Duration::from_secs(60),
             handshake_timeout: Duration::from_secs(10),
+
             max_message: 1 << 20,
         }
     }
@@ -66,6 +67,7 @@ impl LinkConfig {
                 && (self.bind.ip().is_unspecified() || crate::net::is_local_range(self.bind.ip())),
             "link bind must stay on local IPv4 interfaces"
         );
+
         Ok(())
     }
 }
