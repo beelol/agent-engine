@@ -2,7 +2,7 @@
 
 Small Rust crates for applications that select and call local or OpenAI-compatible models, pair a phone with a host, and supervise coding-agent harnesses. The crates are independent: a consumer can use only the pieces it needs. This workspace contains plumbing, not an autonomous agent runtime.
 
-The shared host and phone-connection boundaries are specified in [docs/host-and-link-design.md](docs/host-and-link-design.md). The link and host crates below were extracted from the Overseer phone gateway. Overseer has not been switched to them yet.
+The shared host and phone-connection boundaries are specified in [docs/host-and-link-design.md](docs/host-and-link-design.md). The link and host crates below come from the phone gateway of [Overseer](https://beelol.github.io/overseer-site/), a Mac app for running coding agents. Overseer itself uses only a few helpers from `agent-link-core` so far.
 
 | Crate | What it provides |
 | --- | --- |
@@ -38,8 +38,6 @@ agent-model-sqlite = { git = "https://github.com/beelol/agent-engine", rev = "<c
 ```
 
 Set `rev` to the commit you tested, for reproducible application builds. Nothing is published to crates.io yet.
-
-Other applications can consume `agent-model-core` and `agent-model-openai` from this repository. Overseer's adapters and event journal remain tied to its daemon, so none of that code is copied here.
 
 ## Example
 
@@ -81,7 +79,7 @@ The HTTP tests use a fake server bound to local loopback. They do not call a hos
 
 ## Licence checks
 
-The licence check is a shared script, [beelol/license-check](https://github.com/beelol/license-check), pinned by commit in CI's `licences` job. `scripts/release/licenses` runs that same commit locally (it fetches it once into `target/license-check/`). This repository keeps only its config (`deny.toml`, `about.toml`, `REUSE.toml`, `LICENSES/`) and what the check writes.
+The licence check is a shared script, [beelol/license-check](https://github.com/beelol/license-check), pinned by commit in CI's `licences` job. `scripts/release/licenses` runs that same commit locally (it fetches it once into `target/license-check/`). This repository keeps only its config (`deny.toml`, `about.toml`, `REUSE.toml`, `LICENSES/`) and what the check writes. The check needs `jq`, and `pipx` when `uv` is not installed; the last command needs [gitleaks](https://github.com/gitleaks/gitleaks).
 
 ```sh
 scripts/release/licenses install    # once: cargo-deny 0.21.0 and cargo-about 0.9.3 (and uv if missing)
