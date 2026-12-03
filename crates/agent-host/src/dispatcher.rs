@@ -1,7 +1,7 @@
 //! What the application supplies: its methods, what each device may do, and the calls themselves.
 
 use crate::protocol::ErrorCode;
-use agent_link_core::{Class, FrameBinding, HostId, MethodTable, Scope};
+use agent_link_core::{Class, HostId, MethodTable, Scope};
 use serde_json::{json, Value};
 
 /// The authenticated device a call came from.
@@ -60,5 +60,3 @@ pub fn builtin_methods() -> MethodTable {
         .with("ping", Class::Read)
         .with("status", Class::Read)
 }
-
-impl FrameBinding for DeviceContext {}
