@@ -9,6 +9,7 @@ use super::measured_sizes::Measured;
 use super::pick_options::PickOptions;
 use crate::sys::{gib, Memory};
 use serde::Serialize;
+use serde_json::Value;
 
 /// A model that only fits below this context is considered after every model that fits at it.
 pub const COMFORTABLE_CONTEXT: u64 = 32768;
@@ -74,12 +75,118 @@ pub fn canonical(tag: &str) -> String {
 /// then half of it, down to the floor.
 pub fn context_steps(target: u64, floor: u64, max: u64) -> Vec<u64> {
     let mut steps = Vec::new();
-    let mut c = target.min(max);
-    while c >= floor && c > 0 {
-        steps.push(c);
-        c /= 2;
+    let mut context = target.min(max);
+
+    while context >= floor && context > 0 {
+        steps.push(context);
+        context /= 2;
     }
+
     steps
+}
+
+/// The tier of an installed model the catalogue does not list, considered only when the owner
+/// allows unverified models.
+const UNLISTED_TIER: u64 = 5;
+
+/// One place a candidate comes from: a tag, with its catalogue entry and one of the entry's runtime
+/// variants when there are any.
+struct Source<'a> {
+    tag: &'a str,
+    tier: u64,
+    entry: Option<&'a Entry>,
+    variant: Option<&'a RuntimeVariant>,
+    /// The tag's place in the user's own list. Elsewhere the larger model comes first.
+    preferred_place: Option<u64>,
+    /// 0 for Ollama itself, then the entry's variants in their order.
+    runtime_order: u64,
+}
+
+impl<'a> Source<'a> {
+    /// `tag` as Ollama runs it, followed by each runtime variant its catalogue entry lists.
+    fn with_variants(
+        tag: &'a str,
+        tier: u64,
+        entry: Option<&'a Entry>,
+        preferred_place: Option<u64>,
+    ) -> Vec<Self> {
+        let mut sources = vec![Self {
+            tag,
+            tier,
+            entry,
+            variant: None,
+            preferred_place,
+            runtime_order: 0,
+        }];
+
+        let variants = match entry {
+            Some(entry) => entry.variants.as_slice(),
+            None => &[],
+        };
+        for (number, variant) in variants.iter().enumerate() {
+            sources.push(Self {
+                tag,
+                tier,
+                entry,
+                variant: Some(variant),
+                preferred_place,
+                runtime_order: number as u64 + 1,
+            });
+        }
+
+        sources
+    }
+
+    fn runtime(&self) -> &'a str {
+        match self.variant {
+            Some(variant) => &variant.runtime,
+            None => "ollama",
+        }
+    }
+
+    /// The model's name in its runtime: the variant's own, or the tag in Ollama.
+    fn model(&self) -> &'a str {
+        match self.variant {
+            Some(variant) => &variant.model,
+            None => self.tag,
+        }
+    }
+
+    /// The checks recorded for the variant, or for the entry when Ollama runs it.
+    fn checks(&self) -> Option<&'a Value> {
+        match (self.variant, self.entry) {
+            (Some(variant), _) => Some(&variant.verified),
+            (None, Some(entry)) => Some(&entry.verified),
+
+            (None, None) => None,
+        }
+    }
+
+    fn disk_bytes(&self) -> Option<u64> {
+        match (self.variant, self.entry) {
+            (Some(variant), _) => Some(variant.disk_bytes),
+            (None, Some(entry)) => Some(entry.disk_bytes),
+
+            (None, None) => None,
+        }
+    }
+
+    fn max_context(&self) -> Option<u64> {
+        match (self.variant, self.entry) {
+            (Some(variant), _) => Some(variant.max_context),
+            (None, Some(entry)) => Some(entry.max_context),
+
+            (None, None) => None,
+        }
+    }
+
+    /// The variant's geometry, or the entry's when the variant gives none.
+    fn geometry(&self) -> Option<Geometry> {
+        let of_variant = self.variant.and_then(|variant| variant.geometry.clone());
+        let of_entry = self.entry.and_then(|entry| entry.geometry.clone());
+
+        of_variant.or(of_entry)
+    }
 }
 
 struct Candidate {
@@ -99,6 +206,27 @@ struct Candidate {
     verified: bool,
     note: String,
     tools: bool,
+}
+
+impl Candidate {
+    fn is_installed(&self) -> bool {
+        !self.installed.is_empty() || self.runtime_model.is_some()
+    }
+}
+
+/// One context tried for a candidate: what the model needs there and what it may take.
+struct Attempt {
+    context: u64,
+    bytes: u64,
+    /// True when `bytes` is Ollama's own measurement, false when it is the estimate.
+    measured: bool,
+    budget: Budget,
+}
+
+impl Attempt {
+    fn fits(&self) -> bool {
+        self.bytes <= self.budget.budget
+    }
 }
 
 /// The best local model that fits, and why every other candidate was not taken. Pure: everything
@@ -144,34 +272,38 @@ pub fn pick_with_runtimes(
 ) -> Pick {
     let mut fits: Vec<(u64, Choice)> = Vec::new();
     let mut rejected: Vec<Rejected> = Vec::new();
-    for c in candidates(models, runtime_models, catalogue, opts) {
-        match fit(&c, mem, loaded, measured, opts, platform) {
-            Ok(choice) => fits.push((c.order, choice)),
+
+    for candidate in candidates(models, runtime_models, catalogue, opts) {
+        match fit(&candidate, mem, loaded, measured, opts, platform) {
+            Ok(choice) => fits.push((candidate.order, choice)),
             Err(reason) => rejected.push(Rejected {
-                tag: c.tag,
-                runtime: c.runtime,
+                tag: candidate.tag,
+                runtime: candidate.runtime,
                 reason,
             }),
         }
     }
+
     // Models that only fit below the comfortable context come after every model that fits at it.
     // Then the tier (the user's own list first, in the user's order); within a tier what is
     // installed before what needs a download, the longer context, and the larger model.
-    fits.sort_by_key(|(order, f)| {
+    fits.sort_by_key(|(order, choice)| {
         (
-            f.context < COMFORTABLE_CONTEXT,
-            f.tier,
-            if f.tier == 0 { *order } else { 0 },
-            !f.installed,
-            std::cmp::Reverse(f.context),
+            choice.context < COMFORTABLE_CONTEXT,
+            choice.tier,
+            if choice.tier == 0 { *order } else { 0 },
+            !choice.installed,
+            std::cmp::Reverse(choice.context),
             *order,
-            if f.runtime == "ollama" { 0 } else { 1 },
+            if choice.runtime == "ollama" { 0 } else { 1 },
         )
     });
-    let mut it = fits.into_iter().map(|(_, f)| f);
+
+    let mut in_order = fits.into_iter().map(|(_, choice)| choice);
+
     Pick {
-        chosen: it.next(),
-        alternatives: it.collect(),
+        chosen: in_order.next(),
+        alternatives: in_order.collect(),
         rejected,
         budget: budget(mem, opts, 0),
     }
@@ -186,255 +318,356 @@ fn candidates(
     catalogue: &[Entry],
     opts: &PickOptions,
 ) -> Vec<Candidate> {
-    let mut candidates: Vec<Candidate> = Vec::new();
-    let installed_as = |tag: &str| -> Vec<Model> {
-        models
-            .iter()
-            .filter(|m| m.base == tag || m.tag == tag)
-            .cloned()
-            .collect()
-    };
-    // `order` keeps the user's own order within tier 0; elsewhere the larger model comes first.
-    let add = |candidates: &mut Vec<Candidate>,
-               tag: &str,
-               tier: u64,
-               entry: Option<&Entry>,
-               variant: Option<&RuntimeVariant>,
-               order: Option<u64>,
-               runtime_order: u64| {
-        if opts
-            .allowed
-            .as_ref()
-            .is_some_and(|allowed| !allowed.contains(tag))
-        {
-            return;
-        }
-        let runtime = variant.map(|v| v.runtime.as_str()).unwrap_or("ollama");
-        let model = variant.map(|v| v.model.as_str()).unwrap_or(tag);
-        if candidates
-            .iter()
-            .any(|c| c.tag == tag && c.runtime == runtime && c.model == model)
-        {
-            return;
-        }
-        let installed = if runtime == "ollama" {
-            installed_as(tag)
-        } else {
-            Vec::new()
-        };
-        let runtime_model = runtime_models
-            .iter()
-            .find(|m| m.runtime == runtime && m.model == model)
-            .cloned();
-        let first = installed
-            .iter()
-            .find(|m| m.tag == tag)
-            .or(installed.first());
-        if entry.is_none() && first.is_none() && runtime_model.is_none() {
-            return;
-        }
-        let verified = variant
-            .map(|v| &v.verified)
-            .or_else(|| entry.map(|e| &e.verified));
-        candidates.push(Candidate {
-            tag: tag.to_string(),
-            runtime: runtime.to_string(),
-            model: model.to_string(),
-            runtime_order,
-            platforms: variant.map(|v| v.platforms.clone()).unwrap_or_default(),
-            tier,
-            order: order.unwrap_or_else(|| {
-                u64::MAX
-                    - first
-                        .and_then(|m| m.parameters)
-                        .or(entry.and_then(|e| e.parameters))
-                        .unwrap_or(0)
-            }),
-            weights: runtime_model
-                .as_ref()
-                .map(|m| m.size)
-                .filter(|s| *s > 0)
-                .or_else(|| first.map(|m| m.size).filter(|s| *s > 0))
-                .or_else(|| variant.map(|v| v.disk_bytes))
-                .or(entry.map(|e| e.disk_bytes))
-                .unwrap_or(0),
-            max_context: runtime_model
-                .as_ref()
-                .and_then(|m| m.max_context)
-                .or_else(|| first.and_then(|m| m.max_context))
-                .or_else(|| variant.map(|v| v.max_context))
-                .or(entry.map(|e| e.max_context))
-                .unwrap_or(COMFORTABLE_CONTEXT),
-            geometry: runtime_model
-                .as_ref()
-                .and_then(|m| m.geometry.clone())
-                .or_else(|| first.and_then(|m| m.geometry.clone()))
-                .or_else(|| variant.and_then(|v| v.geometry.clone()))
-                .or_else(|| entry.and_then(|e| e.geometry.clone())),
-            tools: runtime_model
-                .as_ref()
-                .map(|m| m.capabilities.iter().any(|c| c == "tools"))
-                .or_else(|| first.map(|m| m.capabilities.iter().any(|c| c == "tools")))
-                .unwrap_or(true),
-            verified: verified.is_some_and(|v| passed(v, &opts.harness)),
-            note: verification_note(verified, &opts.harness),
-            installed,
-            runtime_model,
-        });
-    };
-    for (i, tag) in opts.preferred.iter().enumerate() {
-        let entry = catalogue.iter().find(|e| &e.tag == tag);
-        add(&mut candidates, tag, 0, entry, None, Some(i as u64), 0);
-        if let Some(entry) = entry {
-            for (n, variant) in entry.variants.iter().enumerate() {
-                add(
-                    &mut candidates,
-                    tag,
-                    0,
-                    Some(entry),
-                    Some(variant),
-                    Some(i as u64),
-                    n as u64 + 1,
-                );
-            }
-        }
+    let mut sources: Vec<Source> = Vec::new();
+
+    for (place, tag) in opts.preferred.iter().enumerate() {
+        let entry = catalogue.iter().find(|entry| &entry.tag == tag);
+        sources.extend(Source::with_variants(tag, 0, entry, Some(place as u64)));
     }
-    for e in catalogue {
-        add(&mut candidates, &e.tag, e.tier, Some(e), None, None, 0);
-        for (n, variant) in e.variants.iter().enumerate() {
-            add(
-                &mut candidates,
-                &e.tag,
-                e.tier,
-                Some(e),
-                Some(variant),
-                None,
-                n as u64 + 1,
-            );
-        }
+
+    for entry in catalogue {
+        sources.extend(Source::with_variants(
+            &entry.tag,
+            entry.tier,
+            Some(entry),
+            None,
+        ));
     }
+
     if opts.allow_unverified {
-        for m in models {
-            add(&mut candidates, &m.base, 5, None, None, None, 0);
+        for model in models {
+            sources.extend(Source::with_variants(
+                &model.base,
+                UNLISTED_TIER,
+                None,
+                None,
+            ));
         }
     }
+
+    let mut candidates: Vec<Candidate> = Vec::new();
+
+    for source in sources {
+        let is_allowed = match &opts.allowed {
+            Some(allowed) => allowed.contains(source.tag),
+            None => true,
+        };
+        let is_listed = candidates.iter().any(|listed| {
+            listed.tag == source.tag
+                && listed.runtime == source.runtime()
+                && listed.model == source.model()
+        });
+        if !is_allowed || is_listed {
+            continue;
+        }
+
+        if let Some(candidate) = candidate(&source, models, runtime_models, opts) {
+            candidates.push(candidate);
+        }
+    }
+
     candidates
 }
 
-/// The longest context at which `c` fits the budget, or why it is not taken.
+/// The candidate for `source`, or `None` when nothing is known about it: it is not in the
+/// catalogue and no runtime has it.
+fn candidate(
+    source: &Source,
+    models: &[Model],
+    runtime_models: &[RuntimeModel],
+    opts: &PickOptions,
+) -> Option<Candidate> {
+    let runtime = source.runtime();
+    let name = source.model();
+
+    let mut installed: Vec<Model> = Vec::new();
+    if runtime == "ollama" {
+        for model in models {
+            if model.base == source.tag || model.tag == source.tag {
+                installed.push(model.clone());
+            }
+        }
+    }
+
+    // The installed copy the facts are read from: the tag itself, or else the first tag made of it.
+    let exact_tag = installed.iter().find(|model| model.tag == source.tag);
+    let in_ollama = exact_tag.or(installed.first());
+    let in_runtime = runtime_models
+        .iter()
+        .find(|known| known.runtime == runtime && known.model == name);
+
+    if source.entry.is_none() && in_ollama.is_none() && in_runtime.is_none() {
+        return None;
+    }
+
+    // The user's own order within tier 0; elsewhere the larger model comes first.
+    let order = match source.preferred_place {
+        Some(place) => place,
+        None => {
+            let installed_parameters = in_ollama.and_then(|model| model.parameters);
+            let listed_parameters = source.entry.and_then(|entry| entry.parameters);
+            u64::MAX - installed_parameters.or(listed_parameters).unwrap_or(0)
+        }
+    };
+
+    // Each fact is taken from the first place that knows it: the runtime that has the model, then
+    // what Ollama has installed, then the catalogue.
+    let runtime_size = in_runtime.map(|known| known.size).filter(|size| *size > 0);
+    let ollama_size = in_ollama.map(|model| model.size).filter(|size| *size > 0);
+    let weights = runtime_size
+        .or(ollama_size)
+        .or(source.disk_bytes())
+        .unwrap_or(0);
+
+    let runtime_context = in_runtime.and_then(|known| known.max_context);
+    let ollama_context = in_ollama.and_then(|model| model.max_context);
+    let max_context = runtime_context
+        .or(ollama_context)
+        .or(source.max_context())
+        .unwrap_or(COMFORTABLE_CONTEXT);
+
+    let runtime_geometry = in_runtime.and_then(|known| known.geometry.clone());
+    let ollama_geometry = in_ollama.and_then(|model| model.geometry.clone());
+    let geometry = runtime_geometry.or(ollama_geometry).or(source.geometry());
+
+    // A model no runtime has yet is taken to call tools; its check with the harness decides.
+    let tools = match (in_runtime, in_ollama) {
+        (Some(known), _) => reports_tools(&known.capabilities),
+        (None, Some(model)) => reports_tools(&model.capabilities),
+        (None, None) => true,
+    };
+
+    let checks = source.checks();
+    let verified = match checks {
+        Some(checks) => passed(checks, &opts.harness),
+        None => false,
+    };
+    let note = verification_note(checks, &opts.harness);
+
+    let platforms = match source.variant {
+        Some(variant) => variant.platforms.clone(),
+        None => Vec::new(),
+    };
+    let runtime_model = in_runtime.cloned();
+
+    Some(Candidate {
+        tag: source.tag.to_string(),
+        runtime: runtime.to_string(),
+        model: name.to_string(),
+        runtime_order: source.runtime_order,
+        platforms,
+        tier: source.tier,
+        order,
+        weights,
+        max_context,
+        geometry,
+        installed,
+        runtime_model,
+        verified,
+        note,
+        tools,
+    })
+}
+
+fn reports_tools(capabilities: &[String]) -> bool {
+    capabilities.iter().any(|capability| capability == "tools")
+}
+
+/// The longest context at which `candidate` fits the budget, or why it is not taken.
 fn fit(
-    c: &Candidate,
+    candidate: &Candidate,
     mem: &Memory,
     loaded: &[Loaded],
     measured: &Measured,
     opts: &PickOptions,
     platform: &str,
 ) -> Result<Choice, String> {
-    if c.runtime == "mlx" && opts.harness != "opencode" {
+    if candidate.runtime == "mlx" && opts.harness != "opencode" {
         return Err("MLX runs through OpenCode; select the OpenCode local harness".into());
     }
-    if !c.platforms.is_empty() && !c.platforms.iter().any(|supported| supported == platform) {
+
+    let runs_here = candidate.platforms.is_empty()
+        || candidate
+            .platforms
+            .iter()
+            .any(|supported| supported == platform);
+    if !runs_here {
         return Err(format!(
             "{} requires {} (this machine is {platform})",
-            c.runtime,
-            c.platforms.join(" or ")
+            candidate.runtime,
+            candidate.platforms.join(" or ")
         ));
     }
-    if !c.tools {
+
+    if !candidate.tools {
         return Err("Ollama does not report tool calling for it".into());
     }
-    if !c.verified && !opts.allow_unverified {
-        return Err(c.note.clone());
+
+    if !candidate.verified && !opts.allow_unverified {
+        return Err(candidate.note.clone());
     }
-    let is_installed = !c.installed.is_empty() || c.runtime_model.is_some();
-    let runtime_may_download = opts.may_download
-        && opts
-            .download_runtimes
-            .as_ref()
-            .is_none_or(|runtimes| runtimes.contains(&c.runtime));
-    if !is_installed && !runtime_may_download {
+
+    let runtime_may_download = match &opts.download_runtimes {
+        Some(runtimes) => runtimes.contains(&candidate.runtime),
+        None => true,
+    };
+    let may_download = opts.may_download && runtime_may_download;
+    if !candidate.is_installed() && !may_download {
         return Err(
             "not installed, and downloads are off or the registry cannot be reached".into(),
         );
     }
-    if c.weights == 0 {
+
+    if candidate.weights == 0 {
         return Err("its size is unknown".into());
     }
-    let steps = context_steps(opts.context_target, opts.context_floor, c.max_context);
+
+    let steps = context_steps(
+        opts.context_target,
+        opts.context_floor,
+        candidate.max_context,
+    );
     if steps.is_empty() {
         return Err(format!(
             "its longest context ({}) is below the floor ({})",
-            c.max_context, opts.context_floor
+            candidate.max_context, opts.context_floor
         ));
     }
-    let mut chosen = None;
-    let mut smallest: Option<(u64, u64, u64)> = None;
-    for ctx in steps {
-        // A copy that is already loaded at this context or more costs nothing to use again.
-        let held = loaded
-            .iter()
-            .filter(|l| c.installed.iter().any(|m| m.tag == l.tag) || l.tag == c.tag)
-            .filter(|l| l.context.unwrap_or(0) >= ctx)
-            .map(|l| l.size)
-            .max()
-            .unwrap_or(0);
-        let b = budget(mem, opts, held);
-        let known = (c.runtime == "ollama")
-            .then(|| measured.get(&(c.tag.clone(), ctx)).copied())
-            .flatten();
-        let Some(bytes) = known.or_else(|| estimate(c.weights, c.geometry.as_ref(), ctx)) else {
+
+    // From the longest context down, stopping at the first that fits or whose size is unknown.
+    let mut last_tried: Option<Attempt> = None;
+    for context in steps {
+        let Some(attempt) = attempt(candidate, context, mem, loaded, measured, opts) else {
             break;
         };
-        smallest = Some((bytes, ctx, b.budget));
-        if bytes <= b.budget {
-            let existing = c
-                .installed
-                .iter()
-                .find(|m| m.configured_context == Some(ctx));
-            chosen = Some(Choice {
-                tag: c.tag.clone(),
-                run_tag: existing
-                    .map(|m| m.tag.clone())
-                    .unwrap_or_else(|| derived_tag(&opts.tag_namespace, &c.tag, ctx)),
-                run_tag_exists: existing.is_some(),
-                context: ctx,
-                bytes,
-                measured: known.is_some(),
-                tier: c.tier,
-                installed: is_installed,
-                download_bytes: (!is_installed).then_some(c.weights),
-                verified: c.verified,
-                runtime: c.runtime.clone(),
-                model: c.model.clone(),
-                rationale: format!(
-                    "{}; {}{}; fits at {}k within {} GiB",
-                    if c.verified {
-                        format!("verified with {}", opts.harness)
-                    } else {
-                        format!("owner allowed unverified model ({})", c.note)
-                    },
-                    if c.runtime_order == 0 {
-                        "preferred runtime order"
-                    } else {
-                        "runtime variant order"
-                    },
-                    if is_installed { "; installed" } else { "" },
-                    ctx / 1024,
-                    gib(b.budget)
-                ),
-                budget: b,
-            });
+
+        let fits = attempt.fits();
+        last_tried = Some(attempt);
+        if fits {
             break;
         }
     }
-    match (chosen, smallest) {
-        (Some(choice), _) => Ok(choice),
-        (None, Some((bytes, ctx, b))) => Err(format!(
+
+    let Some(attempt) = last_tried else {
+        return Err("its size cannot be estimated (no measurement and no geometry)".into());
+    };
+
+    if !attempt.fits() {
+        return Err(format!(
             "too big: {} GiB at a {}k context is over the budget of {} GiB",
-            gib(bytes),
-            ctx / 1024,
-            gib(b)
-        )),
-        (None, None) => Err("its size cannot be estimated (no measurement and no geometry)".into()),
+            gib(attempt.bytes),
+            attempt.context / 1024,
+            gib(attempt.budget.budget)
+        ));
+    }
+
+    Ok(choice(candidate, attempt, opts))
+}
+
+/// What `candidate` needs at `context` and what it may take, or `None` when its size there is
+/// neither measured nor can be estimated.
+fn attempt(
+    candidate: &Candidate,
+    context: u64,
+    mem: &Memory,
+    loaded: &[Loaded],
+    measured: &Measured,
+    opts: &PickOptions,
+) -> Option<Attempt> {
+    let held = held_at(candidate, loaded, context);
+    let budget = budget(mem, opts, held);
+
+    let known = if candidate.runtime == "ollama" {
+        measured.get(&(candidate.tag.clone(), context)).copied()
+    } else {
+        None
+    };
+    let bytes = match known {
+        Some(bytes) => bytes,
+        None => estimate(candidate.weights, candidate.geometry.as_ref(), context)?,
+    };
+
+    Some(Attempt {
+        context,
+        bytes,
+        measured: known.is_some(),
+        budget,
+    })
+}
+
+/// The bytes a loaded copy of `candidate` already holds at `context` or more: using that copy
+/// again costs nothing.
+fn held_at(candidate: &Candidate, loaded: &[Loaded], context: u64) -> u64 {
+    let mut held = 0;
+
+    for copy in loaded {
+        let is_installed_tag = candidate
+            .installed
+            .iter()
+            .any(|model| model.tag == copy.tag);
+        let is_candidate = is_installed_tag || copy.tag == candidate.tag;
+        let covers_context = copy.context.unwrap_or(0) >= context;
+
+        if is_candidate && covers_context {
+            held = held.max(copy.size);
+        }
+    }
+
+    held
+}
+
+/// The choice of `candidate` at the context of `attempt`, which fits.
+fn choice(candidate: &Candidate, attempt: Attempt, opts: &PickOptions) -> Choice {
+    let context = attempt.context;
+    let is_installed = candidate.is_installed();
+
+    // An installed tag that already sets this context is run as it is.
+    let existing = candidate
+        .installed
+        .iter()
+        .find(|model| model.configured_context == Some(context));
+    let run_tag = match existing {
+        Some(model) => model.tag.clone(),
+        None => derived_tag(&opts.tag_namespace, &candidate.tag, context),
+    };
+
+    let download_bytes = if is_installed {
+        None
+    } else {
+        Some(candidate.weights)
+    };
+
+    let verification = if candidate.verified {
+        format!("verified with {}", opts.harness)
+    } else {
+        format!("owner allowed unverified model ({})", candidate.note)
+    };
+    let runtime_order = if candidate.runtime_order == 0 {
+        "preferred runtime order"
+    } else {
+        "runtime variant order"
+    };
+    let installed_note = if is_installed { "; installed" } else { "" };
+    let rationale = format!(
+        "{verification}; {runtime_order}{installed_note}; fits at {}k within {} GiB",
+        context / 1024,
+        gib(attempt.budget.budget)
+    );
+
+    Choice {
+        tag: candidate.tag.clone(),
+        run_tag,
+        run_tag_exists: existing.is_some(),
+        context,
+        bytes: attempt.bytes,
+        measured: attempt.measured,
+        tier: candidate.tier,
+        installed: is_installed,
+        download_bytes,
+        verified: candidate.verified,
+        runtime: candidate.runtime.clone(),
+        model: candidate.model.clone(),
+        rationale,
+        budget: attempt.budget,
     }
 }
