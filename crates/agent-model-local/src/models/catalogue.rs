@@ -53,35 +53,39 @@ impl Entry {
         verification_note(Some(&self.verified), harness)
     }
 
-    fn from_catalogue(m: &Value) -> Option<Self> {
+    fn from_catalogue(model: &Value) -> Option<Self> {
+        let variants = items(&model["variants"])
+            .filter_map(RuntimeVariant::from_catalogue)
+            .collect();
+
         Some(Self {
-            tag: m["tag"].as_str()?.to_string(),
-            tier: m["tier"].as_u64().unwrap_or(9),
-            parameters: m["parameters"].as_u64(),
-            disk_bytes: m["disk_bytes"].as_u64()?,
-            max_context: m["max_context"].as_u64().unwrap_or(COMFORTABLE_CONTEXT),
-            geometry: Geometry::from_catalogue(&m["geometry"]),
-            verified: m["verified"].clone(),
-            variants: items(&m["variants"])
-                .filter_map(RuntimeVariant::from_catalogue)
-                .collect(),
+            tag: model["tag"].as_str()?.to_string(),
+            tier: model["tier"].as_u64().unwrap_or(9),
+            parameters: model["parameters"].as_u64(),
+            disk_bytes: model["disk_bytes"].as_u64()?,
+            max_context: model["max_context"].as_u64().unwrap_or(COMFORTABLE_CONTEXT),
+            geometry: Geometry::from_catalogue(&model["geometry"]),
+            verified: model["verified"].clone(),
+            variants,
         })
     }
 }
 
 impl RuntimeVariant {
-    fn from_catalogue(v: &Value) -> Option<Self> {
+    fn from_catalogue(variant: &Value) -> Option<Self> {
         Some(Self {
-            runtime: v["runtime"].as_str()?.to_string(),
-            model: v["model"].as_str()?.to_string(),
-            source: v["source"].as_str().map(str::to_string),
-            revision: v["revision"].as_str().map(str::to_string),
-            quantization: v["quantization"].as_str().map(str::to_string),
-            disk_bytes: v["disk_bytes"].as_u64()?,
-            max_context: v["max_context"].as_u64().unwrap_or(COMFORTABLE_CONTEXT),
-            geometry: Geometry::from_catalogue(&v["geometry"]),
-            platforms: strings(&v["platforms"]),
-            verified: v["verified"].clone(),
+            runtime: variant["runtime"].as_str()?.to_string(),
+            model: variant["model"].as_str()?.to_string(),
+            source: variant["source"].as_str().map(str::to_string),
+            revision: variant["revision"].as_str().map(str::to_string),
+            quantization: variant["quantization"].as_str().map(str::to_string),
+            disk_bytes: variant["disk_bytes"].as_u64()?,
+            max_context: variant["max_context"]
+                .as_u64()
+                .unwrap_or(COMFORTABLE_CONTEXT),
+            geometry: Geometry::from_catalogue(&variant["geometry"]),
+            platforms: strings(&variant["platforms"]),
+            verified: variant["verified"].clone(),
         })
     }
 }
@@ -93,14 +97,16 @@ pub(super) fn passed(verified: &Value, harness: &str) -> bool {
 
 /// Why a model with the checks in `verified` is not verified with `harness`.
 pub(super) fn verification_note(verified: Option<&Value>, harness: &str) -> String {
-    let check = verified.map(|v| &v[harness]);
-    match check.and_then(|c| c["status"].as_str()) {
-        Some("failed") => format!(
-            "failed its check with {harness}: {}",
-            check.and_then(|c| c["note"].as_str()).unwrap_or("no note")
-        ),
-        _ => format!("not verified with {harness}"),
+    let Some(check) = verified.map(|checks| &checks[harness]) else {
+        return format!("not verified with {harness}");
+    };
+    if check["status"] != "failed" {
+        return format!("not verified with {harness}");
     }
+
+    let note = check["note"].as_str().unwrap_or("no note");
+
+    format!("failed its check with {harness}: {note}")
 }
 
 /// The elements of an array; none when `v` is not an array.
@@ -118,23 +124,28 @@ fn entries(v: &Value) -> Vec<Entry> {
 /// (`local`: a file of the same shape, if it exists; its `verified` entries win and its new
 /// entries are added).
 pub fn catalogue(shipped: &str, local: &std::path::Path) -> Vec<Entry> {
-    let mut list = entries(&serde_json::from_str(shipped).unwrap_or(Value::Null));
-    if let Some(over) = std::fs::read_to_string(local)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    {
-        for o in entries(&over) {
-            match list.iter_mut().find(|e| e.tag == o.tag) {
-                Some(e) => {
-                    if let (Some(into), Some(from)) =
-                        (e.verified.as_object_mut(), o.verified.as_object())
-                    {
-                        into.extend(from.clone());
-                    }
-                }
-                None => list.push(o),
-            }
+    let shipped = serde_json::from_str(shipped).unwrap_or(Value::Null);
+    let mut list = entries(&shipped);
+
+    let Ok(local) = std::fs::read_to_string(local) else {
+        return list;
+    };
+    let Ok(local) = serde_json::from_str::<Value>(&local) else {
+        return list;
+    };
+
+    for recorded in entries(&local) {
+        let Some(listed) = list.iter_mut().find(|entry| entry.tag == recorded.tag) else {
+            list.push(recorded);
+            continue;
+        };
+
+        let checks = listed.verified.as_object_mut();
+        let recorded_checks = recorded.verified.as_object();
+        if let (Some(checks), Some(recorded_checks)) = (checks, recorded_checks) {
+            checks.extend(recorded_checks.clone());
         }
     }
+
     list
 }
