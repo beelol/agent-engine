@@ -25,7 +25,6 @@ impl Pressure {
             "normal" => Self::Normal,
             "warn" => Self::Warn,
             "critical" => Self::Critical,
-
             _ => Self::Unknown,
         }
     }

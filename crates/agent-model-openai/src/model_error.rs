@@ -20,7 +20,6 @@ impl fmt::Display for ModelError {
             | Self::InvalidResponse(message) => f.write_str(message),
             Self::Transport(_) => f.write_str("model service transport error"),
             Self::Status(status) => write!(f, "model service returned HTTP {status}"),
-
             Self::ResponseTooLarge => f.write_str("model service response exceeded 2 MiB"),
         }
     }

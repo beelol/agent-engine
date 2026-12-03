@@ -58,7 +58,6 @@ pub fn id_key(id: &Value) -> Option<String> {
     match id {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
-
         _ => None,
     }
 }

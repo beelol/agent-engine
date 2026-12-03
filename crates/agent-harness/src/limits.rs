@@ -15,7 +15,6 @@ fn window_label(minutes: i64) -> String {
         1440 => "day".into(),
         minutes if minutes % 1440 == 0 => format!("{} days", minutes / 1440),
         minutes if minutes % 60 == 0 => format!("{} hours", minutes / 60),
-
         minutes => format!("{minutes} min"),
     }
 }

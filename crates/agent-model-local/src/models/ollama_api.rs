@@ -66,7 +66,6 @@ pub(crate) fn answered(
 
             bail!("Ollama answered {code}: {start}")
         }
-
         Err(error) => bail!("Ollama is not answering: {error}"),
     }
 }

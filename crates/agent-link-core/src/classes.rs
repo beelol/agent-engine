@@ -18,7 +18,6 @@ impl Scope {
         match text {
             "full" => Some(Scope::Full),
             "watch" => Some(Scope::Watch),
-
             _ => None,
         }
     }
@@ -112,7 +111,6 @@ impl MethodTable {
             None => Err(Refusal::UnknownMethod),
             Some(Class::LocalOnly) => Err(Refusal::LocalOnly),
             Some(Class::Control) if scope == Scope::Watch => Err(Refusal::WatchOnly),
-
             Some(class) => Ok(class),
         }
     }

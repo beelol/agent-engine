@@ -82,7 +82,6 @@ pub fn redact_value(v: Value) -> Value {
                 })
                 .collect(),
         ),
-
         other => other,
     }
 }

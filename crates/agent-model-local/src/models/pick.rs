@@ -157,7 +157,6 @@ impl<'a> Source<'a> {
         match (self.variant, self.entry) {
             (Some(variant), _) => Some(&variant.verified),
             (None, Some(entry)) => Some(&entry.verified),
-
             (None, None) => None,
         }
     }
@@ -166,7 +165,6 @@ impl<'a> Source<'a> {
         match (self.variant, self.entry) {
             (Some(variant), _) => Some(variant.disk_bytes),
             (None, Some(entry)) => Some(entry.disk_bytes),
-
             (None, None) => None,
         }
     }
@@ -175,7 +173,6 @@ impl<'a> Source<'a> {
         match (self.variant, self.entry) {
             (Some(variant), _) => Some(variant.max_context),
             (None, Some(entry)) => Some(entry.max_context),
-
             (None, None) => None,
         }
     }

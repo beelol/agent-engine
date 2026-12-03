@@ -105,7 +105,6 @@ pub fn scrub(v: &Value, name: &str, now_s: i64) -> Value {
         }
         Value::Array(a) => Value::Array(a.iter().map(|x| scrub(x, name, now_s)).collect()),
         Value::String(s) => Value::String(scrub_text(s, name)),
-
         other => other.clone(),
     }
 }

@@ -75,7 +75,6 @@ pub(crate) fn record_input<H: Hooks>(out: &Mutex<SegmentWriter>, hooks: &H, data
     match hooks.input(data) {
         Line::Record => out.lock().unwrap().record("i", data),
         Line::Replace(bytes) => out.lock().unwrap().record("i", &bytes),
-
         Line::Drop => {}
     }
 }

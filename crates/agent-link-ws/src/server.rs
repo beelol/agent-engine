@@ -135,7 +135,6 @@ impl Link<'_> {
                 {
                     return Ok(None)
                 }
-
                 Err(error) => return Err(error),
             };
             let frame = self.session.read_client::<T>(&bytes)?;
@@ -366,7 +365,6 @@ impl LinkServer {
                         {
                             continue
                         }
-
                         Err(_) => break,
                     }
 
