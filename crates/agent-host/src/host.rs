@@ -5,10 +5,7 @@ use crate::dispatcher::Dispatcher;
 use agent_link_core::{HostId, LinkConfig};
 use agent_link_ws::{LinkServer, PendingDevice};
 use anyhow::Result;
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::sync::Arc;
 
 /// A running gateway: the listener plus the owner's pairing and device controls.
 pub struct Host {
@@ -18,25 +15,15 @@ pub struct Host {
 impl Host {
     /// Binds IPv4 loopback for the simulator and local tools.
     pub fn bind_loopback<D: Dispatcher>(config: LinkConfig, dispatcher: Arc<D>) -> Result<Self> {
-        let handler = Arc::new(Handler {
-            dispatcher,
-            idle_timeout: Duration::from_secs(300),
-            started: Instant::now(),
-        });
         Ok(Self {
-            server: LinkServer::bind_loopback(config, handler)?,
+            server: LinkServer::bind_loopback(config, Handler::new(dispatcher))?,
         })
     }
 
     /// Binds a local interface for a phone on the same network.
     pub fn bind_local<D: Dispatcher>(config: LinkConfig, dispatcher: Arc<D>) -> Result<Self> {
-        let handler = Arc::new(Handler {
-            dispatcher,
-            idle_timeout: Duration::from_secs(300),
-            started: Instant::now(),
-        });
         Ok(Self {
-            server: LinkServer::bind_local(config, handler, Vec::new())?,
+            server: LinkServer::bind_local(config, Handler::new(dispatcher), Vec::new())?,
         })
     }
 
