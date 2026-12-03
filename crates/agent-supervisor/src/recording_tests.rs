@@ -1,5 +1,15 @@
 //! What the supervisor records and how: tests of the parts no caller can reach from outside.
-use super::*;
+use crate::control_socket::handle_control;
+use crate::output_pump::{pump, show_partial};
+use crate::run_dir::write_json;
+use crate::segment_writer::SegmentWriter;
+use crate::{segment_path, Child, Hooks, Line, MAX_LINE_BYTES, SEGMENT_BYTES};
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 struct Hide;
 impl Hooks for Hide {
