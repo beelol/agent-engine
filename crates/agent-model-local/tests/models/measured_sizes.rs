@@ -1,7 +1,5 @@
-mod common;
-
+use crate::common::{installed, shipped};
 use agent_model_local::models::{ensure_tables, measured, record_measured, Loaded};
-use common::{installed, shipped};
 
 #[test]
 fn measured_sizes_are_recorded_under_the_base_tag() {

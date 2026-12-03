@@ -1,8 +1,6 @@
-mod common;
-
+use crate::common::{all_verified, downloads, idle, installed, line, mem, shipped};
 use agent_model_local::models::{context_steps, pick, Measured, Model, PickOptions};
 use agent_model_local::sys::gib;
-use common::{all_verified, downloads, idle, installed, line, mem, shipped};
 use std::collections::BTreeSet;
 
 #[test]

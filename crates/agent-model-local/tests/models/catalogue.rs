@@ -1,6 +1,4 @@
-mod common;
-
-use common::shipped;
+use crate::common::shipped;
 
 #[test]
 fn shipped_qwen3_coder_has_the_pinned_mlx_qualification_candidate() {

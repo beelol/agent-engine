@@ -25,7 +25,7 @@ Each crate is a folder under `crates/` and builds and tests alone (`cargo test -
 - Built on one of those: `agent-model-openai` and `agent-model-sqlite` on `agent-model-core`, and `agent-link-ws` on `agent-link-core`.
 - Assembled from them: `agent-host`, on `agent-link-core` and `agent-link-ws`.
 
-Inside a crate, `lib.rs` holds the crate's description, its modules and its public names. Every other file holds one type or operation and is named after it; files that share a subject are grouped in a folder, as in `agent-model-local/src/models/`. Tests are in the crate's `tests/` folder, one file per subject, and use the crate through its public API. Setup that several test files share is in `tests/common/mod.rs`. The one exception is `agent-supervisor/src/recording_tests.rs`, which tests parts of the supervisor that no caller can reach.
+Inside a crate, `lib.rs` holds the crate's description, its modules and its public names. Every other file holds one type or operation and is named after it; files that share a subject are grouped in a folder, as in `agent-model-local/src/models/`. Tests are in the crate's `tests/` folder, one file per subject, and use the crate through its public API. Where `src/` has a folder, its tests are in a folder of the same name, as in `agent-model-local/tests/models/`, with one `main.rs` that lists them so they build as one test program. Setup that several test files share is in `tests/common/mod.rs`, or in `common.rs` inside such a folder. The one exception is `agent-supervisor/src/recording_tests.rs`, which tests parts of the supervisor that no caller can reach.
 
 ## Add only the crates you need
 

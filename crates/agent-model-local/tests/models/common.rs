@@ -1,4 +1,5 @@
-#![allow(dead_code)]
+//! Setup the tests of the models share.
+
 use agent_model_local::models::{
     catalogue, Choice, Entry, Geometry, Model, PickOptions, RuntimeModel,
 };

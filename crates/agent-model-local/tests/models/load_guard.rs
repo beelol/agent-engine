@@ -1,10 +1,8 @@
-mod common;
-
+use crate::common::{idle, installed, mem, shipped};
 use agent_model_local::models::{
     approve_with, headroom, must_stop_load, Geometry, Loaded, Measured, Model, PickOptions,
 };
 use agent_model_local::sys::{Memory, Pressure, GIB};
-use common::{idle, installed, mem, shipped};
 
 #[test]
 fn the_guard_refuses_anything_over_the_budget() {

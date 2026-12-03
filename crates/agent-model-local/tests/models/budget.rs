@@ -1,8 +1,6 @@
-mod common;
-
+use crate::common::{idle, installed, mem, shipped};
 use agent_model_local::models::{approve_with, budget, estimate, Geometry, Measured, PickOptions};
 use agent_model_local::sys::{gib, Memory, Pressure, GIB};
-use common::{idle, installed, mem, shipped};
 use serde_json::json;
 
 #[test]

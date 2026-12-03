@@ -1,7 +1,5 @@
-mod common;
-
+use crate::common::{idle, installed, mlx_model, runtime_catalogue};
 use agent_model_local::models::{pick_with_runtimes, Measured, PickOptions};
-use common::{idle, installed, mlx_model, runtime_catalogue};
 use std::collections::BTreeSet;
 
 #[test]
