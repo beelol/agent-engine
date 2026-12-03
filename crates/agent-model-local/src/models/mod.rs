@@ -10,9 +10,10 @@ mod budget;
 mod catalogue;
 mod geometry;
 mod inventory;
+mod json_fields;
 mod load_guard;
 mod measured_sizes;
-mod ollama_api;
+pub(crate) mod ollama_api;
 mod pick;
 mod pick_options;
 

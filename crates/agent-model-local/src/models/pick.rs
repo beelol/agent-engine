@@ -2,7 +2,7 @@
 //! taken.
 
 use super::budget::{budget, estimate, Budget};
-use super::catalogue::{Entry, RuntimeModel, RuntimeVariant};
+use super::catalogue::{passed, verification_note, Entry, RuntimeModel, RuntimeVariant};
 use super::geometry::Geometry;
 use super::inventory::{Loaded, Model};
 use super::measured_sizes::Measured;
@@ -233,17 +233,8 @@ pub fn pick_with_runtimes(
                 .map(|m| m.capabilities.iter().any(|c| c == "tools"))
                 .or_else(|| first.map(|m| m.capabilities.iter().any(|c| c == "tools")))
                 .unwrap_or(true),
-            verified: verified.is_some_and(|v| v[&opts.harness]["status"] == "passed"),
-            note: match verified.and_then(|v| v[&opts.harness]["status"].as_str()) {
-                Some("failed") => format!(
-                    "failed its check with {}: {}",
-                    opts.harness,
-                    verified.unwrap()[&opts.harness]["note"]
-                        .as_str()
-                        .unwrap_or("no note")
-                ),
-                _ => format!("not verified with {}", opts.harness),
-            },
+            verified: verified.is_some_and(|v| passed(v, &opts.harness)),
+            note: verification_note(verified, &opts.harness),
             installed,
             runtime_model,
         });

@@ -2,6 +2,7 @@
 //! and the free disk where it keeps them.
 
 use super::geometry::Geometry;
+use super::json_fields::{strings, text};
 use super::ollama_api::{get, post};
 use crate::sys::Memory;
 use anyhow::Result;
@@ -58,20 +59,6 @@ pub struct Inventory {
     pub models_dir: String,
     /// Free bytes where Ollama keeps its models.
     pub disk_free: Option<u64>,
-}
-
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn text(v: &Value) -> Option<String> {
-    v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// `num_ctx` from the parameters text of `/api/show`.

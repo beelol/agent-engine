@@ -44,8 +44,16 @@ fn agent(seconds: u64) -> ureq::Agent {
 }
 
 fn http(result: std::result::Result<ureq::Response, ureq::Error>) -> Result<Value> {
+    Ok(serde_json::from_str(&answered(result)?.into_string()?).unwrap_or(Value::Null))
+}
+
+/// Ollama's response, or why there is none: the status and start of the body it refused with, or
+/// that it does not answer.
+pub(crate) fn answered(
+    result: std::result::Result<ureq::Response, ureq::Error>,
+) -> Result<ureq::Response> {
     match result {
-        Ok(r) => Ok(serde_json::from_str(&r.into_string()?).unwrap_or(Value::Null)),
+        Ok(r) => Ok(r),
         Err(ureq::Error::Status(code, r)) => bail!(
             "Ollama answered {code}: {}",
             r.into_string()

@@ -1,6 +1,7 @@
 //! Model downloads from the Ollama registry: the name asked for (with a mirror), the progress
 //! summed over layers, and following `/api/pull` to its end.
 
+use crate::models::ollama_api::answered;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -62,22 +63,12 @@ pub fn pull(
         .timeout_connect(Duration::from_secs(5))
         .timeout_read(Duration::from_secs(120))
         .build();
-    let res = match agent
-        .post(&format!("{url}/api/pull"))
-        .set("content-type", "application/json")
-        .send_string(&json!({"model": name, "stream": true}).to_string())
-    {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, r)) => bail!(
-            "Ollama answered {code}: {}",
-            r.into_string()
-                .unwrap_or_default()
-                .chars()
-                .take(200)
-                .collect::<String>()
-        ),
-        Err(e) => bail!("Ollama is not answering: {e}"),
-    };
+    let res = answered(
+        agent
+            .post(&format!("{url}/api/pull"))
+            .set("content-type", "application/json")
+            .send_string(&json!({"model": name, "stream": true}).to_string()),
+    )?;
     let mut progress = Progress::default();
     let mut success = false;
     for line in BufReader::new(res.into_reader()).lines() {
