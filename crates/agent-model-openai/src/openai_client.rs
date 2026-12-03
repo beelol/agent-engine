@@ -1,7 +1,9 @@
 //! The client: model discovery and chat, with bounded response bodies.
 
 use crate::{ModelError, OpenAIConfig};
-use agent_model_core::{ChatMessage, ChatReply, ChatRequest, ChatRole, ModelId, ModelInfo};
+use agent_model_core::{
+    ChatMessage, ChatReply, ChatRequest, ChatRole, ModelId, ModelInfo, ReasoningEffort,
+};
 use reqwest::{Client, Response};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -161,14 +163,14 @@ async fn limited_body(mut response: Response) -> Result<Vec<u8>, ModelError> {
 #[derive(Serialize)]
 struct ChatBody<'a> {
     model: &'a str,
-    messages: &'a [agent_model_core::ChatMessage],
+    messages: &'a [ChatMessage],
     stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    reasoning_effort: Option<agent_model_core::ReasoningEffort>,
+    reasoning_effort: Option<ReasoningEffort>,
 }
 
 #[derive(Deserialize)]
