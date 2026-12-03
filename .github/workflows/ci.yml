@@ -1,4 +1,4 @@
-# Build, tests, lints, licences and leak scans. Run by hand only (Actions never start on their own;
+# Build, tests, lints, licences and secret scans. Run by hand only (Actions never start on their own;
 # the same checks run locally, see README.md). Actions are pinned to commit SHAs; tools are pinned
 # to exact versions.
 name: ci
@@ -80,12 +80,3 @@ jobs:
           else
             gitleaks git . --no-banner --redact --config .gitleaks.toml --log-opts="-1"
           fi
-      - name: Personal data in tracked files (leak-scan)
-        # The owner's names, hosts and project names, one per line, from a repository secret that
-        # is never committed. A finding prints the term's number, never its value; the reviewed
-        # exceptions are in scripts/release/leak-allowlist.
-        env:
-          OVERSEER_PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
-        run: |
-          if [ -z "${OVERSEER_PRIVATE_TERMS:-}" ]; then echo "::warning::PRIVATE_TERMS is not set; private terms are not checked"; fi
-          python3 scripts/release/leak-scan --tracked

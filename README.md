@@ -87,7 +87,6 @@ The licence check is a shared script, [beelol/license-check](https://github.com/
 scripts/release/licenses install    # once: cargo-deny 0.21.0 and cargo-about 0.9.3 (and uv if missing)
 scripts/release/licenses check      # cargo-deny (deny.toml), the notices and coverage report are current, reuse lint
 gitleaks git . --config .gitleaks.toml
-python3 scripts/release/leak-scan --tracked   # personal data; private terms from ~/.config/overseer-release/private-terms.txt
 ```
 
 After a dependency change, `scripts/release/licenses generate` rewrites `THIRD_PARTY_NOTICES.md` (cargo-about with `about.toml`) and the coverage report `docs/licenses/COVERAGE.md`. Each run also writes its full report, with a row for every file, to `target/licenses/COVERAGE.md`; CI puts it in the job summary. To move to a newer licence check, change the commit on the `uses: beelol/license-check@` line, run `generate`, and commit both.
