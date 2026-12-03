@@ -17,8 +17,7 @@ pub struct PickOptions {
     /// Manual guards leave this unset.
     pub allowed: Option<BTreeSet<String>>,
     pub allow_unverified: bool,
-    /// When present, only these runtimes may download a missing variant. `None` keeps the legacy
-    /// all-runtime behavior for pure callers and fixtures.
+    /// The runtimes that may download a missing variant. `None` lets every runtime download.
     pub download_runtimes: Option<BTreeSet<String>>,
     /// The local harness the verified mark is read for.
     pub harness: String,

@@ -32,8 +32,8 @@ pub struct Budget {
 
 /// The system's own free-memory percentage that a load must leave. On a macOS machine with
 /// 128 GiB, the system reported pressure from about 40% down while "available" still read 24 GiB:
-/// a 14 GiB load that fitted `available − headroom` took it there (measured 2026-09-26). Five
-/// points are kept above that.
+/// a 14 GiB load that fitted `available − headroom` took it there. Five points are kept above
+/// that.
 pub const LEVEL_FLOOR_PERCENT: i64 = 45;
 
 pub fn headroom(total: u64, configured: Option<u64>) -> u64 {
