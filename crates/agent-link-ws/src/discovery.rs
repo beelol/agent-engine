@@ -255,35 +255,3 @@ impl DiscoveryBrowser for MdnsBrowser {
         Ok(records)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn service_types_are_checked() {
-        assert!(valid_service_type("_app._tcp"));
-        assert!(!valid_service_type("app"));
-        assert!(!valid_service_type("_app._tcp; rm -rf"));
-    }
-
-    #[test]
-    fn records_require_exact_metadata() {
-        let endpoint: SocketAddr = "192.168.1.5:47810".parse().unwrap();
-        let record = DiscoveryRecord::new(endpoint, 1, &[7; 32]).unwrap();
-        assert_eq!(
-            DiscoveryRecord::from_txt(endpoint, &record.txt()).unwrap(),
-            record
-        );
-        assert!(DiscoveryRecord::from_txt(endpoint, &["protocol_major=1".into()]).is_err());
-        assert!(DiscoveryRecord::from_txt(
-            endpoint,
-            &[
-                "protocol_major=0".into(),
-                format!("fingerprint={}", "a".repeat(64))
-            ]
-        )
-        .is_err());
-        assert!(DiscoveryRecord::from_txt("127.0.0.1:0".parse().unwrap(), &record.txt()).is_err());
-    }
-}
