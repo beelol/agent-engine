@@ -24,22 +24,30 @@ impl OpenAIConfig {
                 "URL credentials, queries and fragments are forbidden",
             ));
         }
-        if url.path().trim_end_matches('/').rsplit('/').next() != Some("v1") {
+
+        let last_segment = url.path().trim_end_matches('/').rsplit('/').next();
+        if last_segment != Some("v1") {
             return Err(ModelError::InvalidConfig("base URL must end in /v1"));
         }
-        let loopback = url.host_str().is_some_and(loopback::is_loopback_host);
-        let key = api_key.filter(|s| !s.is_empty());
-        if key
-            .as_ref()
-            .is_some_and(|s| s.chars().any(char::is_control))
-        {
+
+        let key = api_key.filter(|key| !key.is_empty());
+        let key_has_control = match &key {
+            Some(key) => key.chars().any(char::is_control),
+            None => false,
+        };
+        if key_has_control {
             return Err(ModelError::InvalidConfig(
                 "API key contains control characters",
             ));
         }
+
+        let is_loopback = match url.host_str() {
+            Some(host) => loopback::is_loopback_host(host),
+            None => false,
+        };
         match url.scheme() {
-            "http" if loopback => {}
-            "https" if loopback || key.is_some() => {}
+            "http" if is_loopback => {}
+            "https" if is_loopback || key.is_some() => {}
             "https" => {
                 return Err(ModelError::InvalidConfig(
                     "remote HTTPS requires an API key",
@@ -51,9 +59,12 @@ impl OpenAIConfig {
                 ))
             }
         }
+
+        // With a final `/`, joining `models` keeps the `/v1` instead of replacing it.
         if !url.path().ends_with('/') {
             url.set_path(&format!("{}/", url.path()));
         }
+
         Ok(Self {
             base_url: url,
             api_key: key,
