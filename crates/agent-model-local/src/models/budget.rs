@@ -37,7 +37,10 @@ pub struct Budget {
 pub const LEVEL_FLOOR_PERCENT: i64 = 45;
 
 pub fn headroom(total: u64, configured: Option<u64>) -> u64 {
-    configured.unwrap_or_else(|| (4 * GIB).max(total / 10))
+    match configured {
+        Some(headroom) => headroom,
+        None => (4 * GIB).max(total / 10),
+    }
 }
 
 /// `min(total × ceiling, available − headroom)`, and where the system gives its own free-memory
@@ -53,20 +56,29 @@ pub fn budget(mem: &Memory, opts: &PickOptions, reclaimable: u64) -> Budget {
         note =
             Some("the system reports memory pressure; the ceiling is ten points lower".to_string());
     }
+
     let headroom = headroom(mem.total, opts.headroom);
     let ceiling_share = mem.total / 100 * percent;
     let ceiling_now = (mem.available + reclaimable).saturating_sub(headroom);
-    let ceiling_level = mem
-        .level
-        .map(|l| mem.total / 100 * (l - LEVEL_FLOOR_PERCENT).clamp(0, 100) as u64 + reclaimable);
-    let mut budget = ceiling_share
-        .min(ceiling_now)
-        .min(ceiling_level.unwrap_or(u64::MAX));
+    let ceiling_level = match mem.level {
+        Some(level) => {
+            let above_floor = (level - LEVEL_FLOOR_PERCENT).clamp(0, 100) as u64;
+            Some(mem.total / 100 * above_floor + reclaimable)
+        }
+        None => None,
+    };
+
+    let mut budget = ceiling_share.min(ceiling_now);
+    if let Some(ceiling_level) = ceiling_level {
+        budget = budget.min(ceiling_level);
+    }
+
     if mem.pressure == Pressure::Critical {
         budget = 0;
         note =
             Some("the system reports critical memory pressure; nothing may be loaded".to_string());
     }
+
     Budget {
         total: mem.total,
         available: mem.available,
@@ -86,5 +98,7 @@ pub fn budget(mem: &Memory, opts: &PickOptions, reclaimable: u64) -> Budget {
 /// `weights + KV cache(context) + overhead`. `None` when the geometry is unknown: a size that
 /// cannot be estimated is never assumed.
 pub fn estimate(weights: u64, geometry: Option<&Geometry>, context: u64) -> Option<u64> {
-    Some(weights + geometry?.kv_bytes_per_token() * context + OVERHEAD)
+    let kv_cache = geometry?.kv_bytes_per_token() * context;
+
+    Some(weights + kv_cache + OVERHEAD)
 }

@@ -19,23 +19,38 @@ impl Geometry {
 
     fn build(
         blocks: Option<u64>,
-        kv: &Value,
+        kv_heads: &Value,
         key: Option<u64>,
         value: Option<u64>,
         embedding: Option<u64>,
         heads: Option<u64>,
     ) -> Option<Self> {
-        let per_layer: Vec<u64> = match kv {
+        let kv_heads_per_layer: Vec<u64> = match kv_heads {
             // Hybrid-attention models report one entry per layer, zero for layers without a cache.
-            Value::Array(a) => a.iter().map(|x| x.as_u64().unwrap_or(0)).collect(),
-            Value::Number(n) => vec![n.as_u64()?; blocks? as usize],
+            Value::Array(layers) => layers
+                .iter()
+                .map(|layer| layer.as_u64().unwrap_or(0))
+                .collect(),
+            // Every other model reports one number that holds for each of its blocks.
+            Value::Number(every_layer) => vec![every_layer.as_u64()?; blocks? as usize],
             _ => return None,
         };
-        let width = || Some(embedding? / heads.filter(|h| *h > 0)?);
-        let key_length = key.or_else(width)?;
-        let value_length = value.or_else(width)?;
-        (!per_layer.is_empty() && key_length > 0).then_some(Self {
-            kv_heads_per_layer: per_layer,
+
+        // A model that does not give the width of a key or a value has the embedding split
+        // evenly over its attention heads.
+        let head_width = match (embedding, heads) {
+            (Some(embedding), Some(heads)) if heads > 0 => Some(embedding / heads),
+            _ => None,
+        };
+        let key_length = key.or(head_width)?;
+        let value_length = value.or(head_width)?;
+
+        if kv_heads_per_layer.is_empty() || key_length == 0 {
+            return None;
+        }
+
+        Some(Self {
+            kv_heads_per_layer,
             key_length,
             value_length,
         })
@@ -43,24 +58,25 @@ impl Geometry {
 
     /// From `/api/show`'s `model_info`, whose keys carry the architecture's name.
     pub fn from_model_info(info: &Value) -> Option<Self> {
-        let arch = info["general.architecture"].as_str()?;
-        let n = |key: &str| info[format!("{arch}.{key}")].as_u64();
+        let architecture = info["general.architecture"].as_str()?;
+        let number = |key: &str| info[format!("{architecture}.{key}")].as_u64();
+
         Self::build(
-            n("block_count"),
-            &info[format!("{arch}.attention.head_count_kv")],
-            n("attention.key_length"),
-            n("attention.value_length"),
-            n("embedding_length"),
-            n("attention.head_count"),
+            number("block_count"),
+            &info[format!("{architecture}.attention.head_count_kv")],
+            number("attention.key_length"),
+            number("attention.value_length"),
+            number("embedding_length"),
+            number("attention.head_count"),
         )
     }
 
-    pub(super) fn from_catalogue(g: &Value) -> Option<Self> {
+    pub(super) fn from_catalogue(geometry: &Value) -> Option<Self> {
         Self::build(
-            g["block_count"].as_u64(),
-            &g["head_count_kv"],
-            g["key_length"].as_u64(),
-            g["value_length"].as_u64(),
+            geometry["block_count"].as_u64(),
+            &geometry["head_count_kv"],
+            geometry["key_length"].as_u64(),
+            geometry["value_length"].as_u64(),
             None,
             None,
         )
