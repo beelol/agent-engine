@@ -13,12 +13,21 @@ use std::{
 };
 
 pub(crate) struct Handler<D: Dispatcher> {
-    pub(crate) dispatcher: Arc<D>,
-    pub(crate) idle_timeout: Duration,
-    pub(crate) started: Instant,
+    dispatcher: Arc<D>,
+    idle_timeout: Duration,
+    started: Instant,
 }
 
 impl<D: Dispatcher> Handler<D> {
+    /// A handler that closes a session after five minutes without a frame.
+    pub(crate) fn new(dispatcher: Arc<D>) -> Arc<Self> {
+        Arc::new(Self {
+            dispatcher,
+            idle_timeout: Duration::from_secs(300),
+            started: Instant::now(),
+        })
+    }
+
     fn outcome(
         &self,
         device: &DeviceContext,
@@ -27,20 +36,16 @@ impl<D: Dispatcher> Handler<D> {
         params: Value,
     ) -> HostFrame {
         let table = self.dispatcher.methods();
-        let class = match builtin_methods()
+        if let Err(error) = builtin_methods()
             .allowed(method, device.scope)
             .or_else(|_| table.allowed(method, device.scope))
         {
-            Ok(class) => class,
-            Err(error) => {
-                return HostFrame::error(
-                    Some(request_id.into()),
-                    ErrorCode::Unauthorized,
-                    error.to_string(),
-                )
-            }
-        };
-        let _ = class;
+            return HostFrame::error(
+                Some(request_id.into()),
+                ErrorCode::Unauthorized,
+                error.to_string(),
+            );
+        }
         let result = match method {
             "ping" => Ok(json!({"pong": true})),
             "status" => Ok(self.status_value(device)),
@@ -58,7 +63,7 @@ impl<D: Dispatcher> Handler<D> {
     fn status_value(&self, device: &DeviceContext) -> Value {
         let mut status = json!({
             "host_id": device.host_id,
-            "device": {"client_id": device.client_id, "name": device.name, "scope": match device.scope { Scope::Full => "full", Scope::Watch => "watch" }},
+            "device": {"client_id": device.client_id, "name": device.name, "scope": device.scope.as_str()},
             "uptime_seconds": self.started.elapsed().as_secs(),
             "host_name": agent_link_core::net::host_name(),
         });
