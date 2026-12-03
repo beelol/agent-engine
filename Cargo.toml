@@ -24,7 +24,6 @@ publish = false
 
 [workspace.dependencies]
 agent-model-core = { path = "crates/agent-model-core" }
-agent-model-openai = { path = "crates/agent-model-openai" }
 agent-link-core = { path = "crates/agent-link-core" }
 agent-link-ws = { path = "crates/agent-link-ws" }
 anyhow = "1"
