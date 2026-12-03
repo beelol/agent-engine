@@ -22,5 +22,5 @@ Signed-off-by: Your Name <you@example.com>
 
 ## Before you open a pull request
 
-Run the checks under "Develop" and "Licence checks" in the [README](README.md), and keep each pull
-request to one change.
+Follow the layout the [README](README.md) describes under "Layout", run the checks under "Develop"
+and "Licence checks" there, and keep each pull request to one change.

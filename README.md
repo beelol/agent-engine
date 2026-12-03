@@ -17,6 +17,16 @@ The shared host and phone-connection boundaries are specified in [docs/host-and-
 | `agent-harness` | What coding-agent harnesses print, read without guessing: the usage limits Codex and Claude Code report, a usage-limit turn scrubbed for a fixture, and secret redaction for stored or shown output. |
 | `agent-jsonrpc` | JSON-RPC 2.0 over a line stream, as harnesses speak it on stdio (ACP, MCP's stdio transport, Codex's app server): a peer that writes requests, notifications, results and errors, message classification, and a bounded line reader. |
 
+## Layout
+
+Each crate is a folder under `crates/` and builds and tests alone (`cargo test -p <crate>`). Dependencies point one way:
+
+- No dependency on another crate here: `agent-model-core`, `agent-link-core`, `agent-model-local`, `agent-jsonrpc`, `agent-harness` and `agent-supervisor`.
+- Built on one of those: `agent-model-openai` and `agent-model-sqlite` on `agent-model-core`, and `agent-link-ws` on `agent-link-core`.
+- Assembled from them: `agent-host`, on `agent-link-core` and `agent-link-ws`.
+
+Inside a crate, `lib.rs` holds the crate's description, its modules and its public names. Every other file holds one type or operation and is named after it; files that share a subject are grouped in a folder, as in `agent-model-local/src/models/`. Tests are in the crate's `tests/` folder, one file per subject, and use the crate through its public API. Setup that several test files share is in `tests/common/mod.rs`. The one exception is `agent-supervisor/src/recording_tests.rs`, which tests parts of the supervisor that no caller can reach.
+
 ## Add only the crates you need
 
 For a local checkout adjacent to your app:
