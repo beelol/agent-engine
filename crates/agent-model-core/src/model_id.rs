@@ -23,6 +23,7 @@ impl ModelId {
         {
             return Err(InvalidModelId);
         }
+
         Ok(Self(value))
     }
 

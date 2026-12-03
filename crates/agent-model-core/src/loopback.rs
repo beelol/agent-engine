@@ -40,5 +40,6 @@ pub fn verified_port(url: &str) -> Option<u16> {
     {
         return None;
     }
+
     port.parse::<u16>().ok().filter(|value| *value > 0)
 }

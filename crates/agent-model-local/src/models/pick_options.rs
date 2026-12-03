@@ -40,6 +40,7 @@ impl Default for PickOptions {
             download_runtimes: None,
             harness: "opencode".into(),
             may_download: false,
+
             tag_namespace: "local".into(),
         }
     }

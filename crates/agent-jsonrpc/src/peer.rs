@@ -16,6 +16,7 @@ impl<W: Write> Peer<W> {
         Self {
             out,
             next: 0,
+
             versioned: true,
         }
     }
@@ -25,6 +26,7 @@ impl<W: Write> Peer<W> {
         Self {
             out,
             next: 0,
+
             versioned: false,
         }
     }
@@ -39,6 +41,7 @@ impl<W: Write> Peer<W> {
         if self.versioned {
             v["jsonrpc"] = json!("2.0");
         }
+
         v
     }
 
@@ -48,6 +51,7 @@ impl<W: Write> Peer<W> {
         let id = self.next;
         let v = self.message(json!({"id": id, "method": method, "params": params}));
         self.send(&v)?;
+
         Ok(id)
     }
 

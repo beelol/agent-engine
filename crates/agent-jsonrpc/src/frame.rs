@@ -20,8 +20,10 @@ pub fn read_frame<R: BufRead>(reader: &mut R, max: u64) -> io::Result<Frame> {
     if n == 0 {
         return Ok(Frame::End);
     }
+
     if line.len() as u64 > max {
         return Ok(Frame::TooLong);
     }
+
     Ok(Frame::Line(line))
 }

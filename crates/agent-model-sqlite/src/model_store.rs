@@ -26,6 +26,7 @@ impl ModelStore {
                 model_id TEXT NOT NULL CHECK (length(model_id) BETWEEN 1 AND 200)
             );",
         )?;
+
         Ok(Self { conn })
     }
 
@@ -66,6 +67,7 @@ impl ModelStore {
                 out.push((role, model));
             }
         }
+
         Ok(out)
     }
 }
