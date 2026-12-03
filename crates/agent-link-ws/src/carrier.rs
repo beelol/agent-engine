@@ -65,6 +65,7 @@ impl Socket {
             })
             .await
         })??;
+
         Ok(Self {
             runtime,
             stream,
@@ -77,6 +78,7 @@ impl Socket {
     pub fn accept(tcp: std::net::TcpStream, timeout: Duration) -> Result<(Self, bool)> {
         let (socket, pairing, via) = Self::accept_routed(tcp, timeout)?;
         ensure!(via.is_none(), "relayed request on a direct listener");
+
         Ok((socket, pairing))
     }
 
@@ -121,6 +123,7 @@ impl Socket {
                         return Err(error);
                     }
                 }
+
                 Ok(response)
             };
             let stream = tokio::time::timeout(
@@ -130,6 +133,7 @@ impl Socket {
             .await??;
             Ok::<_, anyhow::Error>((stream, pairing, via))
         })?;
+
         Ok((
             Self {
                 runtime,
@@ -176,6 +180,7 @@ impl Socket {
                         }
                         Message::Ping(_) => self.stream.flush().await?,
                         Message::Pong(_) => {}
+
                         _ => bail!("link requires binary Noise messages"),
                     }
                 }

@@ -48,6 +48,7 @@ impl DiscoveryRecord {
                 .ok_or_else(|| anyhow!("invalid TXT field"))?;
             ensure!(fields.insert(key, value).is_none(), "duplicate TXT field");
         }
+
         let protocol_major: u16 = fields
             .get("protocol_major")
             .ok_or_else(|| anyhow!("missing protocol"))?
@@ -63,6 +64,7 @@ impl DiscoveryRecord {
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
             "invalid discovery metadata"
         );
+
         Ok(Self {
             endpoint,
             protocol_major,
@@ -105,6 +107,7 @@ impl EndpointCandidate {
             record.fingerprint == fingerprint(credential.host_public_key()),
             "unknown discovery identity"
         );
+
         Ok(Self {
             record,
             pinned_public_key: *credential.host_public_key(),
@@ -129,6 +132,7 @@ impl EndpointCandidate {
         );
         let client = crate::LinkClient::connect(self.record.endpoint, config, credential, counter)?;
         *saved_endpoint = self.record.endpoint;
+
         Ok(client)
     }
 }
@@ -196,9 +200,11 @@ impl Advertiser for MdnsAdvertiser {
         if record.endpoint.ip().is_unspecified() {
             info = info.enable_addr_auto();
         }
+
         let daemon = ServiceDaemon::new()?;
         let registration = Registration { daemon };
         registration.daemon.register(info)?;
+
         Ok(Box::new(registration))
     }
 }
@@ -228,6 +234,7 @@ impl DiscoveryBrowser for MdnsBrowser {
             if remaining.is_zero() {
                 break;
             }
+
             let Ok(event) = events.recv_timeout(remaining) else {
                 break;
             };
@@ -251,7 +258,9 @@ impl DiscoveryBrowser for MdnsBrowser {
                 }
             }
         }
+
         let _ = daemon.shutdown();
+
         Ok(records)
     }
 }

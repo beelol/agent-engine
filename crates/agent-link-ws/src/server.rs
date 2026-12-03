@@ -93,9 +93,11 @@ impl Link<'_> {
     pub fn host_id(&self) -> &HostId {
         self.session.host_id()
     }
+
     pub fn client_id(&self) -> &str {
         self.session.client_id()
     }
+
     pub fn protocol_major(&self) -> u16 {
         self.session.protocol_major()
     }
@@ -133,6 +135,7 @@ impl Link<'_> {
                 {
                     return Ok(None)
                 }
+
                 Err(error) => return Err(error),
             };
             let frame = self.session.read_client::<T>(&bytes)?;
@@ -147,6 +150,7 @@ impl Link<'_> {
         for bytes in self.session.write_host(frame)? {
             self.socket.write(&bytes)?;
         }
+
         Ok(())
     }
 
@@ -205,6 +209,7 @@ impl LinkServer {
                 if !state.running.load(Ordering::Acquire) {
                     break;
                 }
+
                 if let Ok(stream) = stream {
                     if stream
                         .peer_addr()
@@ -213,6 +218,7 @@ impl LinkServer {
                     {
                         continue;
                     }
+
                     // Past the cap the stream is dropped here, which closes it.
                     let Some(slot) = state.handshake_slot() else {
                         continue;
@@ -225,6 +231,7 @@ impl LinkServer {
                 }
             }
         });
+
         Ok(Self {
             shared,
             handler,
@@ -238,12 +245,15 @@ impl LinkServer {
     pub fn host_id(&self) -> &HostId {
         self.shared.host.host_id()
     }
+
     pub fn public_key(&self) -> &[u8; 32] {
         self.shared.host.public_key()
     }
+
     pub fn local_addr(&self) -> SocketAddr {
         self.address
     }
+
     pub fn config(&self) -> &LinkConfig {
         &self.shared.config
     }
@@ -264,6 +274,7 @@ impl LinkServer {
             addresses.truncate(7);
             addresses.push(format!("relay={relay}"));
         }
+
         let offer = PairingOffer::open(
             &self.shared.config,
             &self.shared.host,
@@ -272,6 +283,7 @@ impl LinkServer {
         )?;
         let code = offer.code();
         *self.shared.offer.lock().unwrap() = Some(offer);
+
         Ok(code)
     }
 
@@ -303,6 +315,7 @@ impl LinkServer {
         ensure!(answer.is_none(), "device already answered");
         *answer = Some(approved);
         pending.changed.notify_all();
+
         Ok(())
     }
 
@@ -336,6 +349,7 @@ impl LinkServer {
                 {
                     continue;
                 }
+
                 let _ = control.set_read_timeout(Some(Duration::from_millis(500)));
                 let mut reader = BufReader::new(control);
                 let mut line = String::new();
@@ -352,8 +366,10 @@ impl LinkServer {
                         {
                             continue
                         }
+
                         Err(_) => break,
                     }
+
                     let Some(token) = line.trim().strip_prefix("OPEN ") else {
                         continue;
                     };
@@ -372,11 +388,13 @@ impl LinkServer {
                         }
                     });
                 }
+
                 if shared.running.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_secs(1));
                 }
             }
         }));
+
         Ok(())
     }
 
@@ -391,6 +409,7 @@ impl LinkServer {
             self.public_key(),
         )?;
         self.advertisement = Some(advertiser.start(&record)?);
+
         Ok(())
     }
 }
@@ -402,10 +421,12 @@ impl Drop for LinkServer {
         for pending in self.shared.pending.lock().unwrap().values() {
             pending.changed.notify_all();
         }
+
         let _ = TcpStream::connect(self.address);
         if let Some(handle) = self.accept.take() {
             let _ = handle.join();
         }
+
         if let Some(handle) = self.relay.take() {
             let _ = handle.join();
         }
@@ -427,6 +448,7 @@ fn serve(
         (Some(id), true) if id == shared.host.host_id().as_str() => {}
         _ => anyhow::bail!("route does not match this host"),
     }
+
     let first = socket.read(4096, Some(shared.config.handshake_timeout))?;
     let (mut session, second, name) = if pairing {
         let pending = {
@@ -498,6 +520,7 @@ fn serve(
         session: &mut session,
         shared,
     };
+
     handler.serve(&peer, &mut link)
 }
 

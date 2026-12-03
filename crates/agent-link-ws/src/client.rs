@@ -51,6 +51,7 @@ impl LinkClient {
             true,
             config.handshake_timeout,
         )?;
+
         Self::finish(socket, config, handshake, &first)
     }
 
@@ -67,6 +68,7 @@ impl LinkClient {
             false,
             config.handshake_timeout,
         )?;
+
         Self::finish(socket, config, handshake, &first)
     }
 
@@ -93,12 +95,14 @@ impl LinkClient {
             Some(config.confirm_timeout + config.handshake_timeout),
         )?;
         let session = handshake.finish(&second)?;
+
         Ok(Self { socket, session })
     }
 
     pub fn host_id(&self) -> &HostId {
         self.session.host_id()
     }
+
     pub fn client_id(&self) -> &str {
         self.session.client_id()
     }
@@ -107,6 +111,7 @@ impl LinkClient {
         for bytes in self.session.write_client(frame)? {
             self.socket.write(&bytes)?;
         }
+
         Ok(())
     }
 
