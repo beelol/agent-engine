@@ -14,6 +14,7 @@ pub fn check_url(url: &str) -> Result<String> {
     if parsed.scheme() != "http" {
         bail!("Ollama is addressed over plain HTTP on loopback, not {url}");
     }
+
     if !parsed.username().is_empty()
         || parsed.password().is_some()
         || parsed.query().is_some()
@@ -21,18 +22,20 @@ pub fn check_url(url: &str) -> Result<String> {
     {
         bail!("an Ollama address has no user name, password, query or fragment");
     }
-    let host = match parsed.host() {
+
+    let is_loopback = match parsed.host() {
         Some(url::Host::Domain(name)) if name.eq_ignore_ascii_case("localhost") => true,
         Some(url::Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
         _ => false,
     };
-    if !host {
+    if !is_loopback {
         bail!(
             "Ollama is only ever addressed on this machine (loopback), not {}",
             parsed.host_str().unwrap_or_default()
         );
     }
+
     Ok(url.trim_end_matches('/').to_string())
 }
 
@@ -44,7 +47,10 @@ fn agent(seconds: u64) -> ureq::Agent {
 }
 
 fn http(result: std::result::Result<ureq::Response, ureq::Error>) -> Result<Value> {
-    Ok(serde_json::from_str(&answered(result)?.into_string()?).unwrap_or(Value::Null))
+    let body = answered(result)?.into_string()?;
+    let json = serde_json::from_str(&body).unwrap_or(Value::Null);
+
+    Ok(json)
 }
 
 /// Ollama's response, or why there is none: the status and start of the body it refused with, or
@@ -53,16 +59,15 @@ pub(crate) fn answered(
     result: std::result::Result<ureq::Response, ureq::Error>,
 ) -> Result<ureq::Response> {
     match result {
-        Ok(r) => Ok(r),
-        Err(ureq::Error::Status(code, r)) => bail!(
-            "Ollama answered {code}: {}",
-            r.into_string()
-                .unwrap_or_default()
-                .chars()
-                .take(200)
-                .collect::<String>()
-        ),
-        Err(e) => bail!("Ollama is not answering: {e}"),
+        Ok(response) => Ok(response),
+        Err(ureq::Error::Status(code, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            let start: String = body.chars().take(200).collect();
+
+            bail!("Ollama answered {code}: {start}")
+        }
+
+        Err(error) => bail!("Ollama is not answering: {error}"),
     }
 }
 

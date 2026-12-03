@@ -17,6 +17,7 @@ pub fn registry_name(tag: &str, registry: &str) -> String {
     if host.is_empty() {
         return tag.to_string();
     }
+
     if tag.contains('/') {
         format!("{host}/{tag}")
     } else {
@@ -32,20 +33,21 @@ pub struct Progress {
 
 impl Progress {
     /// One line of `/api/pull`; returns the status text.
-    pub fn line(&mut self, v: &Value) -> String {
-        if let (Some(digest), Some(total)) = (v["digest"].as_str(), v["total"].as_u64()) {
-            self.layers.insert(
-                digest.to_string(),
-                (v["completed"].as_u64().unwrap_or(0), total),
-            );
+    pub fn line(&mut self, line: &Value) -> String {
+        if let (Some(digest), Some(total)) = (line["digest"].as_str(), line["total"].as_u64()) {
+            let completed = line["completed"].as_u64().unwrap_or(0);
+            self.layers.insert(digest.to_string(), (completed, total));
         }
-        v["status"].as_str().unwrap_or_default().to_string()
+
+        line["status"].as_str().unwrap_or_default().to_string()
     }
+
     pub fn completed(&self) -> u64 {
-        self.layers.values().map(|(c, _)| *c).sum()
+        self.layers.values().map(|(completed, _)| *completed).sum()
     }
+
     pub fn total(&self) -> u64 {
-        self.layers.values().map(|(_, t)| *t).sum()
+        self.layers.values().map(|(_, total)| *total).sum()
     }
 }
 
@@ -63,36 +65,45 @@ pub fn pull(
         .timeout_connect(Duration::from_secs(5))
         .timeout_read(Duration::from_secs(120))
         .build();
-    let res = answered(
+    let request = json!({"model": name, "stream": true}).to_string();
+    let response = answered(
         agent
             .post(&format!("{url}/api/pull"))
             .set("content-type", "application/json")
-            .send_string(&json!({"model": name, "stream": true}).to_string()),
+            .send_string(&request),
     )?;
+
     let mut progress = Progress::default();
     let mut success = false;
-    for line in BufReader::new(res.into_reader()).lines() {
+
+    for line in BufReader::new(response.into_reader()).lines() {
         if cancel.load(Ordering::SeqCst) {
             return Ok(false);
         }
-        let line = line.map_err(|e| anyhow!("the download stopped: {e}"))?;
-        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+
+        let line = line.map_err(|error| anyhow!("the download stopped: {error}"))?;
+        let Ok(update) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if let Some(e) = v["error"].as_str() {
-            bail!("Ollama could not download {name}: {e}");
+        if let Some(error) = update["error"].as_str() {
+            bail!("Ollama could not download {name}: {error}");
         }
-        let status = progress.line(&v);
+
+        let status = progress.line(&update);
         if status == "success" {
             success = true;
         }
+
         each(&status, &progress)?;
     }
+
     if cancel.load(Ordering::SeqCst) {
         return Ok(false);
     }
+
     if !success {
         bail!("the download of {name} ended before Ollama reported success");
     }
+
     Ok(true)
 }
