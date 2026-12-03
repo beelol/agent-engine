@@ -2,6 +2,7 @@
 //! checks it passed with each harness.
 
 use super::geometry::Geometry;
+use super::json_fields::strings;
 use super::pick::COMFORTABLE_CONTEXT;
 use serde::Serialize;
 use serde_json::Value;
@@ -44,80 +45,73 @@ pub struct RuntimeModel {
 
 impl Entry {
     pub fn verified_with(&self, harness: &str) -> bool {
-        self.verified[harness]["status"] == "passed"
+        passed(&self.verified, harness)
     }
 
     /// Why it is not verified, for the list of rejected candidates.
     pub fn verification_note(&self, harness: &str) -> String {
-        match self.verified[harness]["status"].as_str() {
-            Some("failed") => format!(
-                "failed its check with {harness}: {}",
-                self.verified[harness]["note"].as_str().unwrap_or("no note")
-            ),
-            _ => format!("not verified with {harness}"),
-        }
+        verification_note(Some(&self.verified), harness)
+    }
+
+    fn from_catalogue(m: &Value) -> Option<Self> {
+        Some(Self {
+            tag: m["tag"].as_str()?.to_string(),
+            tier: m["tier"].as_u64().unwrap_or(9),
+            parameters: m["parameters"].as_u64(),
+            disk_bytes: m["disk_bytes"].as_u64()?,
+            max_context: m["max_context"].as_u64().unwrap_or(COMFORTABLE_CONTEXT),
+            geometry: Geometry::from_catalogue(&m["geometry"]),
+            verified: m["verified"].clone(),
+            variants: items(&m["variants"])
+                .filter_map(RuntimeVariant::from_catalogue)
+                .collect(),
+        })
     }
 }
 
-fn entries(v: &Value) -> Vec<Entry> {
-    v["models"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|m| {
-                    Some(Entry {
-                        tag: m["tag"].as_str()?.to_string(),
-                        tier: m["tier"].as_u64().unwrap_or(9),
-                        parameters: m["parameters"].as_u64(),
-                        disk_bytes: m["disk_bytes"].as_u64()?,
-                        max_context: m["max_context"].as_u64().unwrap_or(COMFORTABLE_CONTEXT),
-                        geometry: Geometry::from_catalogue(&m["geometry"]),
-                        verified: m["verified"].clone(),
-                        variants: m["variants"]
-                            .as_array()
-                            .map(|variants| {
-                                variants
-                                    .iter()
-                                    .filter_map(|variant| {
-                                        Some(RuntimeVariant {
-                                            runtime: variant["runtime"].as_str()?.to_string(),
-                                            model: variant["model"].as_str()?.to_string(),
-                                            source: variant["source"].as_str().map(str::to_string),
-                                            revision: variant["revision"]
-                                                .as_str()
-                                                .map(str::to_string),
-                                            quantization: variant["quantization"]
-                                                .as_str()
-                                                .map(str::to_string),
-                                            disk_bytes: variant["disk_bytes"].as_u64()?,
-                                            max_context: variant["max_context"]
-                                                .as_u64()
-                                                .unwrap_or(COMFORTABLE_CONTEXT),
-                                            geometry: Geometry::from_catalogue(
-                                                &variant["geometry"],
-                                            ),
-                                            platforms: variant["platforms"]
-                                                .as_array()
-                                                .map(|values| {
-                                                    values
-                                                        .iter()
-                                                        .filter_map(|value| {
-                                                            value.as_str().map(str::to_string)
-                                                        })
-                                                        .collect()
-                                                })
-                                                .unwrap_or_default(),
-                                            verified: variant["verified"].clone(),
-                                        })
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    })
-                })
-                .collect()
+impl RuntimeVariant {
+    fn from_catalogue(v: &Value) -> Option<Self> {
+        Some(Self {
+            runtime: v["runtime"].as_str()?.to_string(),
+            model: v["model"].as_str()?.to_string(),
+            source: v["source"].as_str().map(str::to_string),
+            revision: v["revision"].as_str().map(str::to_string),
+            quantization: v["quantization"].as_str().map(str::to_string),
+            disk_bytes: v["disk_bytes"].as_u64()?,
+            max_context: v["max_context"].as_u64().unwrap_or(COMFORTABLE_CONTEXT),
+            geometry: Geometry::from_catalogue(&v["geometry"]),
+            platforms: strings(&v["platforms"]),
+            verified: v["verified"].clone(),
         })
-        .unwrap_or_default()
+    }
+}
+
+/// Whether the checks in `verified` (a catalogue entry's or a variant's) passed with `harness`.
+pub(super) fn passed(verified: &Value, harness: &str) -> bool {
+    verified[harness]["status"] == "passed"
+}
+
+/// Why a model with the checks in `verified` is not verified with `harness`.
+pub(super) fn verification_note(verified: Option<&Value>, harness: &str) -> String {
+    let check = verified.map(|v| &v[harness]);
+    match check.and_then(|c| c["status"].as_str()) {
+        Some("failed") => format!(
+            "failed its check with {harness}: {}",
+            check.and_then(|c| c["note"].as_str()).unwrap_or("no note")
+        ),
+        _ => format!("not verified with {harness}"),
+    }
+}
+
+/// The elements of an array; none when `v` is not an array.
+fn items(v: &Value) -> impl Iterator<Item = &Value> {
+    v.as_array().into_iter().flatten()
+}
+
+fn entries(v: &Value) -> Vec<Entry> {
+    items(&v["models"])
+        .filter_map(Entry::from_catalogue)
+        .collect()
 }
 
 /// A catalogue (`shipped`, JSON text) with the checks recorded on this machine laid over it
