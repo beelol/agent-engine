@@ -1,6 +1,6 @@
 use crate::common::{all_verified, downloads, idle, installed, line, mem, shipped};
-use agent_model_local::models::{context_steps, pick, Measured, Model, PickOptions};
-use agent_model_local::sys::gib;
+use agent_model_local::models::{context_steps, pick, Geometry, Measured, Model, PickOptions};
+use agent_model_local::sys::{gib, GIB};
 use std::collections::BTreeSet;
 
 #[test]
@@ -328,4 +328,85 @@ fn automatic_allowlist_excludes_every_unchecked_model() {
     };
     let p = pick(&idle(128), &[], &[], &cat, &Measured::new(), &none);
     assert!(p.chosen.is_none() && p.alternatives.is_empty() && p.rejected.is_empty());
+}
+
+/// An installed model the catalogue does not list.
+fn unlisted(tag: &str, size: u64, max_context: u64, geometry: Option<Geometry>) -> Model {
+    Model {
+        tag: tag.into(),
+        base: tag.into(),
+        size,
+        family: None,
+        parameter_size: None,
+        parameters: None,
+        quantization: None,
+        max_context: Some(max_context),
+        configured_context: None,
+        capabilities: vec!["tools".into()],
+        geometry,
+    }
+}
+
+#[test]
+fn a_candidate_is_listed_once_and_one_that_cannot_be_sized_says_why() {
+    let cat = all_verified();
+    let opts = PickOptions {
+        preferred: vec!["qwen3-coder:30b".into()],
+        allow_unverified: true,
+        may_download: true,
+        ..Default::default()
+    };
+    let shape = Geometry {
+        kv_heads_per_layer: vec![4; 32],
+        key_length: 128,
+        value_length: 128,
+    };
+    let models = vec![
+        unlisted("sizeless:1b", 0, 65536, Some(shape.clone())),
+        unlisted("short:1b", GIB, 8192, Some(shape)),
+        unlisted("shapeless:1b", GIB, 65536, None),
+        unlisted("measured-once:1b", GIB, 65536, None),
+    ];
+    let mut measured = Measured::new();
+    measured.insert(("measured-once:1b".into(), 65536), 500 * GIB);
+
+    let p = pick(&idle(64), &models, &[], &cat, &measured, &opts);
+
+    // The user's own tag is also in the catalogue: it is one candidate per runtime, not two.
+    let mut listed: Vec<(&str, &str)> = Vec::new();
+    for choice in p.chosen.iter().chain(&p.alternatives) {
+        listed.push((&choice.tag, &choice.runtime));
+    }
+    for rejected in &p.rejected {
+        listed.push((&rejected.tag, &rejected.runtime));
+    }
+    for runtime in ["ollama", "mlx"] {
+        let times = listed
+            .iter()
+            .filter(|(tag, of)| *tag == "qwen3-coder:30b" && *of == runtime)
+            .count();
+        assert_eq!(times, 1, "{runtime}");
+    }
+
+    let why = |tag: &str| -> &str {
+        let rejected = p.rejected.iter().find(|r| r.tag == tag).unwrap();
+        &rejected.reason
+    };
+    assert_eq!(why("sizeless:1b"), "its size is unknown");
+    assert_eq!(
+        why("short:1b"),
+        "its longest context (8192) is below the floor (16384)"
+    );
+    assert_eq!(
+        why("shapeless:1b"),
+        "its size cannot be estimated (no measurement and no geometry)"
+    );
+    // Measured at 64k only: below that its size is unknown, so the last known size is reported.
+    assert_eq!(
+        why("measured-once:1b"),
+        format!(
+            "too big: 500 GiB at a 64k context is over the budget of {} GiB",
+            gib(p.budget.budget)
+        )
+    );
 }

@@ -3,6 +3,8 @@
 mod budget;
 mod catalogue;
 mod common;
+#[path = "../fake_ollama/mod.rs"]
+mod fake_ollama;
 mod inventory;
 mod load_guard;
 mod measured_sizes;

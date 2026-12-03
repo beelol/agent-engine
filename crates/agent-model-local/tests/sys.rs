@@ -36,6 +36,34 @@ fn a_fixture_describes_another_machine() {
         (m.total, m.available, m.pressure),
         (32 * GIB, 16 * GIB, Pressure::Warn)
     );
+
+    // Pressure is read as the system names it; a name it does not use is unknown, none is normal.
+    let pressure_of = |text: &str| {
+        std::fs::write(&f, text).unwrap();
+        fixture(&f).map(|machine| machine.pressure)
+    };
+    assert_eq!(
+        pressure_of(r#"{"total": 2, "available": 1, "pressure": "critical"}"#).unwrap(),
+        Pressure::Critical
+    );
+    assert_eq!(
+        pressure_of(r#"{"total": 2, "available": 1, "pressure": "odd"}"#).unwrap(),
+        Pressure::Unknown
+    );
+    assert_eq!(
+        pressure_of(r#"{"total": 2, "available": 1, "level": 60}"#).unwrap(),
+        Pressure::Normal
+    );
+    assert_eq!(
+        pressure_of(r#"{"available": 1}"#).unwrap_err().to_string(),
+        "memory fixture needs total"
+    );
+    assert_eq!(
+        pressure_of(r#"{"total": 2}"#).unwrap_err().to_string(),
+        "memory fixture needs available"
+    );
+    assert!(pressure_of("not json").is_err());
+    assert!(fixture(&dir.path().join("missing.json")).is_err());
 }
 
 #[cfg(target_os = "macos")]

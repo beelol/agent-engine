@@ -1,8 +1,12 @@
 use crate::common::{idle, installed, mem, shipped};
+use crate::fake_ollama::{FakeOllama, Reply};
 use agent_model_local::models::{
-    approve_with, headroom, must_stop_load, Geometry, Loaded, Measured, Model, PickOptions,
+    approve_with, ensure_tag, headroom, load_guarded, must_stop_load, unload, Geometry, Loaded,
+    Measured, Model, PickOptions,
 };
 use agent_model_local::sys::{Memory, Pressure, GIB};
+use serde_json::{json, Value};
+use std::time::Duration;
 
 #[test]
 fn the_guard_refuses_anything_over_the_budget() {
@@ -241,4 +245,226 @@ fn a_load_is_stopped_when_memory_runs_short() {
     )
     .unwrap()
     .contains("critical"));
+}
+
+/// Ollama that creates every tag asked for except an 8k one, and loads slowly.
+fn ollama_that_creates_and_loads() -> FakeOllama {
+    FakeOllama::start(|request| match request.path.as_str() {
+        "/api/create" if request.body["model"] == "local/qwen3-coder-30b:8k" => {
+            Reply::json(json!({"status": "failed"}))
+        }
+        "/api/create" => Reply::json(json!({"status": "success"})),
+        "/api/generate" if request.body["model"] == "broken:1b" => Reply::text(500, "boom"),
+        "/api/generate" if request.body["keep_alive"] == 0 => Reply::json(json!({"done": true})),
+        "/api/generate" if request.body["model"] == "slow:1b" => {
+            Reply::json(json!({"done": true})).after(Duration::from_millis(400))
+        }
+        "/api/generate" => Reply::json(json!({"done": true})),
+        _ => Reply::not_found(),
+    })
+}
+
+#[test]
+fn the_tag_to_run_is_an_installed_one_or_is_created_from_the_base() {
+    let ollama = ollama_that_creates_and_loads();
+    let cat = shipped();
+    let e30 = cat.iter().find(|e| e.tag == "qwen3-coder:30b").unwrap();
+    let mut at_64k = installed("qwen3-coder:30b-64k", e30);
+    at_64k.configured_context = Some(65536);
+    let models = vec![installed("qwen3-coder:30b", e30), at_64k];
+    let ensure = |models: &[Model], tag: &str, base: &str, context: u64| {
+        ensure_tag(&ollama.url, "local", models, tag, base, context).map_err(|e| e.to_string())
+    };
+
+    // The tag itself already sets the context, or another tag of the same base does.
+    assert_eq!(
+        ensure(&models, "qwen3-coder:30b-64k", "qwen3-coder:30b", 65536),
+        Ok("qwen3-coder:30b-64k".to_string())
+    );
+    assert_eq!(
+        ensure(&models, "qwen3-coder:30b", "qwen3-coder:30b", 65536),
+        Ok("qwen3-coder:30b-64k".to_string())
+    );
+    assert!(ollama.requests().is_empty(), "nothing had to be created");
+
+    // No installed tag sets 16k: one is created from the base.
+    assert_eq!(
+        ensure(&models, "qwen3-coder:30b-64k", "qwen3-coder:30b", 16384),
+        Ok("local/qwen3-coder-30b:16k".to_string())
+    );
+    assert_eq!(
+        ollama.requests_to("/api/create")[0].body,
+        json!({"model": "local/qwen3-coder-30b:16k", "from": "qwen3-coder:30b", "parameters": {"num_ctx": 16384}, "stream": false})
+    );
+
+    // The base itself is not installed: the tag is created from the tag asked for.
+    let only_derived = vec![models[1].clone()];
+    assert_eq!(
+        ensure(
+            &only_derived,
+            "qwen3-coder:30b-64k",
+            "qwen3-coder:30b",
+            32768
+        ),
+        Ok("local/qwen3-coder-30b:32k".to_string())
+    );
+    assert_eq!(
+        ollama.requests_to("/api/create")[1].body["from"],
+        "qwen3-coder:30b-64k"
+    );
+
+    assert_eq!(
+        ensure(&models, "nope:1b", "nope:1b", 16384),
+        Err("nope:1b is not installed".to_string())
+    );
+    let failing = FakeOllama::start(|_| Reply::text(500, "boom"));
+    let refused = ensure_tag(
+        &failing.url,
+        "local",
+        &models,
+        "qwen3-coder:30b",
+        "qwen3-coder:30b",
+        16384,
+    );
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "Ollama answered 500: boom"
+    );
+    assert_eq!(
+        ensure(&models, "qwen3-coder:30b", "qwen3-coder:30b", 8192),
+        Err(r#"Ollama did not create local/qwen3-coder-30b:8k: {"status":"failed"}"#.to_string())
+    );
+}
+
+#[test]
+fn unloading_asks_ollama_to_keep_the_model_for_no_time() {
+    let ollama = ollama_that_creates_and_loads();
+    unload(&ollama.url, "qwen3-coder:30b").unwrap();
+    assert_eq!(
+        ollama.requests_to("/api/generate")[0].body,
+        json!({"model": "qwen3-coder:30b", "keep_alive": 0})
+    );
+
+    let failing = FakeOllama::start(|_| Reply::text(500, "boom"));
+    assert_eq!(
+        unload(&failing.url, "qwen3-coder:30b")
+            .unwrap_err()
+            .to_string(),
+        "Ollama answered 500: boom"
+    );
+}
+
+#[test]
+fn a_guarded_load_reports_what_it_sampled() {
+    let ollama = ollama_that_creates_and_loads();
+    let headroom = headroom(128 * GIB, None);
+
+    // The answer comes before the first sample is due.
+    let quick = load_guarded(
+        &ollama.url,
+        "quick:1b",
+        16384,
+        headroom,
+        "10m",
+        Duration::from_secs(30),
+        || panic!("memory is not read before the first sample is due"),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            &quick["tag"],
+            &quick["context"],
+            &quick["samples"],
+            &quick["lowest_available"]
+        ),
+        (&json!("quick:1b"), &json!(16384), &json!(0), &Value::Null)
+    );
+    assert_eq!(
+        ollama.requests_to("/api/generate")[0].body,
+        json!({"model": "quick:1b", "prompt": "", "keep_alive": "10m", "options": {"num_ctx": 16384}})
+    );
+
+    // A slow load is sampled while it runs.
+    let mut readings = vec![mem(128, 60.0), mem(128, 40.0)];
+    let mut numbers = Vec::new();
+    let slow = load_guarded(
+        &ollama.url,
+        "slow:1b",
+        16384,
+        headroom,
+        "10m",
+        Duration::from_millis(20),
+        || {
+            Ok(if readings.len() > 1 {
+                readings.remove(0)
+            } else {
+                readings[0].clone()
+            })
+        },
+        |_, number| {
+            numbers.push(number);
+            Ok(())
+        },
+    )
+    .unwrap();
+    let samples = slow["samples"].as_u64().unwrap();
+    assert!(samples >= 2, "{samples} samples");
+    assert_eq!(numbers, (1..=samples).collect::<Vec<_>>());
+    assert_eq!(slow["lowest_available"], json!(40 * GIB));
+
+    let broken = load_guarded(
+        &ollama.url,
+        "broken:1b",
+        16384,
+        headroom,
+        "10m",
+        Duration::from_secs(30),
+        || Ok(mem(128, 60.0)),
+        |_, _| Ok(()),
+    );
+    assert_eq!(broken.unwrap_err().to_string(), "Ollama answered 500: boom");
+}
+
+#[test]
+fn a_guarded_load_is_cancelled_and_unloaded_when_memory_runs_short() {
+    let ollama = ollama_that_creates_and_loads();
+    let headroom = headroom(128 * GIB, None);
+    let load = |memory: &mut dyn FnMut() -> anyhow::Result<Memory>,
+                sampled: &mut dyn FnMut(&Memory, u64) -> anyhow::Result<()>| {
+        load_guarded(
+            &ollama.url,
+            "slow:1b",
+            16384,
+            headroom,
+            "10m",
+            Duration::from_millis(20),
+            memory,
+            sampled,
+        )
+        .map_err(|e| e.to_string())
+    };
+
+    let short = load(&mut || Ok(mem(128, 6.0)), &mut |_, _| Ok(()));
+    assert_eq!(
+        short,
+        Err("the load of slow:1b was cancelled and the model unloaded: available memory fell to 6 GiB, under half the headroom of 12.8 GiB".to_string())
+    );
+    let unloads: Vec<Value> = ollama
+        .requests_to("/api/generate")
+        .into_iter()
+        .filter(|request| request.body["keep_alive"] == 0)
+        .map(|request| request.body)
+        .collect();
+    assert_eq!(unloads, [json!({"model": "slow:1b", "keep_alive": 0})]);
+
+    // A memory reading that fails, or a sample the caller refuses, ends the load with that error.
+    let unreadable = load(&mut || Err(anyhow::anyhow!("no reading")), &mut |_, _| {
+        Ok(())
+    });
+    assert_eq!(unreadable, Err("no reading".to_string()));
+    let refused = load(&mut || Ok(mem(128, 60.0)), &mut |_, _| {
+        Err(anyhow::anyhow!("stop"))
+    });
+    assert_eq!(refused, Err("stop".to_string()));
 }
