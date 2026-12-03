@@ -59,4 +59,4 @@ A native phone app has paired over the link in the simulator, on loopback and ov
 
 Overseer's gateway imports the byte-identical helpers (base32 encode, local-range rules and address list, Noise hex, psk_from_secret and seal) from `agent-link-core` with its default features off. Overseer keeps its own base32 decode, host name, unhex, Opener, prologues and frame versions because they behave differently.
 
-Not done: Overseer still has its own pairing and device store. `agent-hostd` does not exist. Pairing from a physical iPhone has not been run.
+Not done: Overseer still has its own pairing and device store. `agent-host` does not assemble a model provider yet, so it depends on the link crates only; an application's dispatcher calls the model crates itself. `agent-hostd` does not exist. Pairing from a physical iPhone has not been run.

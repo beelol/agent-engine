@@ -1,3 +1,5 @@
+//! The stable identity of a host, derived from its public key.
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
