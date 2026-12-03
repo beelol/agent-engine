@@ -4889,7 +4889,7 @@ Used by:
 - <a id="rust-fiat-crypto-0.3.0"></a>fiat-crypto 0.3.0
 - <a id="rust-itoa-1.0.19"></a>itoa 1.0.19
 - <a id="rust-libc-0.2.191"></a>libc 0.2.191
-- <a id="rust-pin-project-lite-0.2.18"></a>pin-project-lite 0.2.18
+- <a id="rust-pin-project-lite-0.2.19"></a>pin-project-lite 0.2.19
 - <a id="rust-proc-macro2-1.0.107"></a>proc-macro2 1.0.107
 - <a id="rust-quote-1.0.47"></a>quote 1.0.47
 - <a id="rust-r-efi-5.3.0"></a>r-efi 5.3.0
