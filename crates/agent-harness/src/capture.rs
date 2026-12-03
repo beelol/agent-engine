@@ -179,7 +179,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn scrubbing_follows_record_py() {
+    fn personal_data_is_scrubbed() {
         let now = 1_800_000_000;
         let init = json!({"type": "system", "subtype": "init", "cwd": "/Users/someone/repo", "session_id": "0f3c2b1a-1111-4222-8333-444455556666",
             "tools": ["Bash"], "model": "claude-haiku-5-5", "mcp_servers": [{"name": "private"}], "plugins": ["mine"], "claude_code_version": "2.1.311", "uuid": "0f3c2b1a-1111-4222-8333-444455556666"});
@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_turn_is_kept_and_nothing_of_overseers() {
+    fn the_last_turn_is_kept_and_nothing_of_the_apps() {
         let raw = vec![
             json!({"t": 1_000, "s": "o", "d": "{\"type\":\"thread.started\",\"thread_id\":\"old\"}"}),
             json!({"t": 1_100, "s": "o", "d": "{\"type\":\"turn.completed\"}"}),

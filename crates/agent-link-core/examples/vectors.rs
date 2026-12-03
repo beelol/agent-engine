@@ -1,4 +1,4 @@
-//! Regenerates an application's protocol vectors from the approved Overseer fixture.
+//! Regenerates an application's protocol vectors from the Overseer fixture.
 //! Usage: `cargo run -p agent-link-core --example vectors -- <prologue> "<spec name>"`.
 //! The checked-in application fixtures under `tests/vectors/` were produced this way.
 use agent_link_core::noise::{hex, seal, unhex};

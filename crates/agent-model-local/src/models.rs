@@ -1671,7 +1671,7 @@ mod tests {
             ),
             (51.2, 102.4, Some(38.4), 38.4)
         );
-        // The busy machine of 2026-09-26: 30.5 GiB read as available and the level was 47%. The
+        // The same machine when busy: 30.5 GiB read as available and the level was 47%. The
         // two older terms allowed 17.7 GiB, and a 14.2 GiB load took the system to its warning.
         let busy = budget(&at(30.5, 47), &o, 0);
         assert_eq!(
@@ -1784,7 +1784,7 @@ mod tests {
         assert!(context_steps(65536, 16384, 8192).is_empty());
     }
 
-    /// The RFC's worked examples: machine profiles with memory otherwise free and a 40% ceiling.
+    /// Worked examples: machine profiles with memory otherwise free and a 40% ceiling.
     #[test]
     fn the_worked_examples_for_16_32_64_and_128_gib() {
         let cat = all_verified();
