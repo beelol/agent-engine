@@ -57,6 +57,7 @@ pub fn scrub_text(s: &str, name: &str) -> String {
     )
     .replace_all(&s, "{{CWD}}")
     .into_owned();
+
     re(
         &UUID,
         r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
@@ -78,6 +79,7 @@ pub fn scrub(v: &Value, name: &str, now_s: i64) -> Value {
                 if init && !INIT_KEEP.contains(&k.as_str()) {
                     continue;
                 }
+
                 let y = match k.as_str() {
                     "session_id" | "thread_id" | "threadId" => Value::String("{{SESSION}}".into()),
                     "cwd" | "original_cwd" => Value::String("{{CWD}}".into()),
@@ -98,10 +100,12 @@ pub fn scrub(v: &Value, name: &str, now_s: i64) -> Value {
                 };
                 out.insert(k.clone(), y);
             }
+
             Value::Object(out)
         }
         Value::Array(a) => Value::Array(a.iter().map(|x| scrub(x, name, now_s)).collect()),
         Value::String(s) => Value::String(scrub_text(s, name)),
+
         other => other.clone(),
     }
 }
@@ -117,6 +121,7 @@ pub fn last_turn(lines: &[Value]) -> Vec<String> {
         if l["s"].as_str() != Some("o") || d.starts_with('[') {
             continue;
         }
+
         for one in d.lines() {
             if let Ok(j) = serde_json::from_str::<Value>(one) {
                 let starts = (j["type"] == "system" && j["subtype"] == "init")
@@ -125,10 +130,12 @@ pub fn last_turn(lines: &[Value]) -> Vec<String> {
                 if starts {
                     out.clear();
                 }
+
                 out.push((l["t"].as_i64().unwrap_or(0), j));
             }
         }
     }
+
     out.into_iter()
         .map(|(t, j)| {
             serde_json::to_string(&scrub(&j, "account", t.div_euclid(1000))).unwrap_or_default()
@@ -147,15 +154,18 @@ pub fn save_in(
     if lines.is_empty() {
         return Ok(None);
     }
+
     std::fs::create_dir_all(dir)?;
     let mut text = String::new();
     for l in lines {
         if text.len() + l.len() + 1 > MAX_BYTES {
             break;
         }
+
         text.push_str(l);
         text.push('\n');
     }
+
     let safe: String = harness
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
@@ -170,5 +180,6 @@ pub fn save_in(
     while all.len() > KEEP {
         let _ = std::fs::remove_file(all.remove(0));
     }
+
     Ok(Some(file))
 }

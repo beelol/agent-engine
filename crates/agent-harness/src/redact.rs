@@ -44,6 +44,7 @@ pub fn redact(text: &str) -> String {
                 .to_string();
         }
     }
+
     out
 }
 
@@ -81,6 +82,7 @@ pub fn redact_value(v: Value) -> Value {
                 })
                 .collect(),
         ),
+
         other => other,
     }
 }
