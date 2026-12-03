@@ -142,7 +142,50 @@ pub fn pick_with_runtimes(
     opts: &PickOptions,
     platform: &str,
 ) -> Pick {
-    let base_budget = budget(mem, opts, 0);
+    let mut fits: Vec<(u64, Choice)> = Vec::new();
+    let mut rejected: Vec<Rejected> = Vec::new();
+    for c in candidates(models, runtime_models, catalogue, opts) {
+        match fit(&c, mem, loaded, measured, opts, platform) {
+            Ok(choice) => fits.push((c.order, choice)),
+            Err(reason) => rejected.push(Rejected {
+                tag: c.tag,
+                runtime: c.runtime,
+                reason,
+            }),
+        }
+    }
+    // Models that only fit below the comfortable context come after every model that fits at it.
+    // Then the tier (the user's own list first, in the user's order); within a tier what is
+    // installed before what needs a download, the longer context, and the larger model.
+    fits.sort_by_key(|(order, f)| {
+        (
+            f.context < COMFORTABLE_CONTEXT,
+            f.tier,
+            if f.tier == 0 { *order } else { 0 },
+            !f.installed,
+            std::cmp::Reverse(f.context),
+            *order,
+            if f.runtime == "ollama" { 0 } else { 1 },
+        )
+    });
+    let mut it = fits.into_iter().map(|(_, f)| f);
+    Pick {
+        chosen: it.next(),
+        alternatives: it.collect(),
+        rejected,
+        budget: budget(mem, opts, 0),
+    }
+}
+
+/// Every model that could be picked, in the order it is considered: the user's own list, then the
+/// catalogue with each entry's runtime variants, then (when unverified models are allowed) what is
+/// installed.
+fn candidates(
+    models: &[Model],
+    runtime_models: &[RuntimeModel],
+    catalogue: &[Entry],
+    opts: &PickOptions,
+) -> Vec<Candidate> {
     let mut candidates: Vec<Candidate> = Vec::new();
     let installed_as = |tag: &str| -> Vec<Model> {
         models
@@ -275,171 +318,123 @@ pub fn pick_with_runtimes(
             add(&mut candidates, &m.base, 5, None, None, None, 0);
         }
     }
+    candidates
+}
 
-    let mut fits: Vec<(u64, Choice)> = Vec::new();
-    let mut rejected: Vec<Rejected> = Vec::new();
-    for c in candidates {
-        let reject = |reason: String, rejected: &mut Vec<Rejected>| {
-            rejected.push(Rejected {
-                tag: c.tag.clone(),
-                runtime: c.runtime.clone(),
-                reason,
-            })
+/// The longest context at which `c` fits the budget, or why it is not taken.
+fn fit(
+    c: &Candidate,
+    mem: &Memory,
+    loaded: &[Loaded],
+    measured: &Measured,
+    opts: &PickOptions,
+    platform: &str,
+) -> Result<Choice, String> {
+    if c.runtime == "mlx" && opts.harness != "opencode" {
+        return Err("MLX runs through OpenCode; select the OpenCode local harness".into());
+    }
+    if !c.platforms.is_empty() && !c.platforms.iter().any(|supported| supported == platform) {
+        return Err(format!(
+            "{} requires {} (this machine is {platform})",
+            c.runtime,
+            c.platforms.join(" or ")
+        ));
+    }
+    if !c.tools {
+        return Err("Ollama does not report tool calling for it".into());
+    }
+    if !c.verified && !opts.allow_unverified {
+        return Err(c.note.clone());
+    }
+    let is_installed = !c.installed.is_empty() || c.runtime_model.is_some();
+    let runtime_may_download = opts.may_download
+        && opts
+            .download_runtimes
+            .as_ref()
+            .is_none_or(|runtimes| runtimes.contains(&c.runtime));
+    if !is_installed && !runtime_may_download {
+        return Err(
+            "not installed, and downloads are off or the registry cannot be reached".into(),
+        );
+    }
+    if c.weights == 0 {
+        return Err("its size is unknown".into());
+    }
+    let steps = context_steps(opts.context_target, opts.context_floor, c.max_context);
+    if steps.is_empty() {
+        return Err(format!(
+            "its longest context ({}) is below the floor ({})",
+            c.max_context, opts.context_floor
+        ));
+    }
+    let mut chosen = None;
+    let mut smallest: Option<(u64, u64, u64)> = None;
+    for ctx in steps {
+        // A copy that is already loaded at this context or more costs nothing to use again.
+        let held = loaded
+            .iter()
+            .filter(|l| c.installed.iter().any(|m| m.tag == l.tag) || l.tag == c.tag)
+            .filter(|l| l.context.unwrap_or(0) >= ctx)
+            .map(|l| l.size)
+            .max()
+            .unwrap_or(0);
+        let b = budget(mem, opts, held);
+        let known = (c.runtime == "ollama")
+            .then(|| measured.get(&(c.tag.clone(), ctx)).copied())
+            .flatten();
+        let Some(bytes) = known.or_else(|| estimate(c.weights, c.geometry.as_ref(), ctx)) else {
+            break;
         };
-        if c.runtime == "mlx" && opts.harness != "opencode" {
-            reject(
-                "MLX runs through OpenCode; select the OpenCode local harness".into(),
-                &mut rejected,
-            );
-            continue;
-        }
-        if !c.platforms.is_empty() && !c.platforms.iter().any(|supported| supported == platform) {
-            reject(
-                format!(
-                    "{} requires {} (this machine is {platform})",
-                    c.runtime,
-                    c.platforms.join(" or ")
-                ),
-                &mut rejected,
-            );
-            continue;
-        }
-        if !c.tools {
-            reject(
-                "Ollama does not report tool calling for it".into(),
-                &mut rejected,
-            );
-            continue;
-        }
-        if !c.verified && !opts.allow_unverified {
-            reject(c.note.clone(), &mut rejected);
-            continue;
-        }
-        let is_installed = !c.installed.is_empty() || c.runtime_model.is_some();
-        let runtime_may_download = opts.may_download
-            && opts
-                .download_runtimes
-                .as_ref()
-                .is_none_or(|runtimes| runtimes.contains(&c.runtime));
-        if !is_installed && !runtime_may_download {
-            reject(
-                "not installed, and downloads are off or the registry cannot be reached".into(),
-                &mut rejected,
-            );
-            continue;
-        }
-        if c.weights == 0 {
-            reject("its size is unknown".into(), &mut rejected);
-            continue;
-        }
-        let steps = context_steps(opts.context_target, opts.context_floor, c.max_context);
-        if steps.is_empty() {
-            reject(
-                format!(
-                    "its longest context ({}) is below the floor ({})",
-                    c.max_context, opts.context_floor
-                ),
-                &mut rejected,
-            );
-            continue;
-        }
-        let mut chosen = None;
-        let mut smallest: Option<(u64, u64, u64)> = None;
-        for ctx in steps {
-            // A copy that is already loaded at this context or more costs nothing to use again.
-            let held = loaded
+        smallest = Some((bytes, ctx, b.budget));
+        if bytes <= b.budget {
+            let existing = c
+                .installed
                 .iter()
-                .filter(|l| c.installed.iter().any(|m| m.tag == l.tag) || l.tag == c.tag)
-                .filter(|l| l.context.unwrap_or(0) >= ctx)
-                .map(|l| l.size)
-                .max()
-                .unwrap_or(0);
-            let b = budget(mem, opts, held);
-            let known = (c.runtime == "ollama")
-                .then(|| measured.get(&(c.tag.clone(), ctx)).copied())
-                .flatten();
-            let Some(bytes) = known.or_else(|| estimate(c.weights, c.geometry.as_ref(), ctx))
-            else {
-                break;
-            };
-            smallest = Some((bytes, ctx, b.budget));
-            if bytes <= b.budget {
-                let existing = c
-                    .installed
-                    .iter()
-                    .find(|m| m.configured_context == Some(ctx));
-                chosen = Some(Choice {
-                    tag: c.tag.clone(),
-                    run_tag: existing
-                        .map(|m| m.tag.clone())
-                        .unwrap_or_else(|| derived_tag(&opts.tag_namespace, &c.tag, ctx)),
-                    run_tag_exists: existing.is_some(),
-                    context: ctx,
-                    bytes,
-                    measured: known.is_some(),
-                    tier: c.tier,
-                    installed: is_installed,
-                    download_bytes: (!is_installed).then_some(c.weights),
-                    verified: c.verified,
-                    runtime: c.runtime.clone(),
-                    model: c.model.clone(),
-                    rationale: format!(
-                        "{}; {}{}; fits at {}k within {} GiB",
-                        if c.verified {
-                            format!("verified with {}", opts.harness)
-                        } else {
-                            format!("owner allowed unverified model ({})", c.note)
-                        },
-                        if c.runtime_order == 0 {
-                            "preferred runtime order"
-                        } else {
-                            "runtime variant order"
-                        },
-                        if is_installed { "; installed" } else { "" },
-                        ctx / 1024,
-                        gib(b.budget)
-                    ),
-                    budget: b,
-                });
-                break;
-            }
-        }
-        match (chosen, smallest) {
-            (Some(choice), _) => fits.push((c.order, choice)),
-            (None, Some((bytes, ctx, b))) => reject(
-                format!(
-                    "too big: {} GiB at a {}k context is over the budget of {} GiB",
-                    gib(bytes),
+                .find(|m| m.configured_context == Some(ctx));
+            chosen = Some(Choice {
+                tag: c.tag.clone(),
+                run_tag: existing
+                    .map(|m| m.tag.clone())
+                    .unwrap_or_else(|| derived_tag(&opts.tag_namespace, &c.tag, ctx)),
+                run_tag_exists: existing.is_some(),
+                context: ctx,
+                bytes,
+                measured: known.is_some(),
+                tier: c.tier,
+                installed: is_installed,
+                download_bytes: (!is_installed).then_some(c.weights),
+                verified: c.verified,
+                runtime: c.runtime.clone(),
+                model: c.model.clone(),
+                rationale: format!(
+                    "{}; {}{}; fits at {}k within {} GiB",
+                    if c.verified {
+                        format!("verified with {}", opts.harness)
+                    } else {
+                        format!("owner allowed unverified model ({})", c.note)
+                    },
+                    if c.runtime_order == 0 {
+                        "preferred runtime order"
+                    } else {
+                        "runtime variant order"
+                    },
+                    if is_installed { "; installed" } else { "" },
                     ctx / 1024,
-                    gib(b)
+                    gib(b.budget)
                 ),
-                &mut rejected,
-            ),
-            (None, None) => reject(
-                "its size cannot be estimated (no measurement and no geometry)".into(),
-                &mut rejected,
-            ),
+                budget: b,
+            });
+            break;
         }
     }
-    // Models that only fit below the comfortable context come after every model that fits at it.
-    // Then the tier (the user's own list first, in the user's order); within a tier what is
-    // installed before what needs a download, the longer context, and the larger model.
-    fits.sort_by_key(|(order, f)| {
-        (
-            f.context < COMFORTABLE_CONTEXT,
-            f.tier,
-            if f.tier == 0 { *order } else { 0 },
-            !f.installed,
-            std::cmp::Reverse(f.context),
-            *order,
-            if f.runtime == "ollama" { 0 } else { 1 },
-        )
-    });
-    let mut it = fits.into_iter().map(|(_, f)| f);
-    Pick {
-        chosen: it.next(),
-        alternatives: it.collect(),
-        rejected,
-        budget: base_budget,
+    match (chosen, smallest) {
+        (Some(choice), _) => Ok(choice),
+        (None, Some((bytes, ctx, b))) => Err(format!(
+            "too big: {} GiB at a {}k context is over the budget of {} GiB",
+            gib(bytes),
+            ctx / 1024,
+            gib(b)
+        )),
+        (None, None) => Err("its size cannot be estimated (no measurement and no geometry)".into()),
     }
 }
