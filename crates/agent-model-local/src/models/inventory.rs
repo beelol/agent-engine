@@ -63,126 +63,157 @@ pub struct Inventory {
 
 /// `num_ctx` from the parameters text of `/api/show`.
 pub fn configured_context(parameters: &str) -> Option<u64> {
-    parameters
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("num_ctx"))
-        .and_then(|v| v.trim().parse().ok())
+    for line in parameters.lines() {
+        if let Some(value) = line.trim().strip_prefix("num_ctx") {
+            return value.trim().parse().ok();
+        }
+    }
+
+    None
 }
 
 pub fn model_from(tag_entry: &Value, show: &Value) -> Model {
     let details = &tag_entry["details"];
-    let tag = tag_entry["name"].as_str().unwrap_or_default().to_string();
     let info = &show["model_info"];
-    let arch = info["general.architecture"].as_str().unwrap_or_default();
+    let tag = tag_entry["name"].as_str().unwrap_or_default().to_string();
+
+    // A derived tag names the model it was made from; any other tag is its own base.
+    let listed_parent = text(&details["parent_model"]);
+    let shown_parent = text(&show["details"]["parent_model"]);
+    let base = listed_parent
+        .or(shown_parent)
+        .unwrap_or_else(|| tag.clone());
+
+    // What `/api/show` says comes first; the list is used for what it leaves out.
     let capabilities = if show["capabilities"].is_array() {
         strings(&show["capabilities"])
     } else {
         strings(&tag_entry["capabilities"])
     };
+
+    let architecture = info["general.architecture"].as_str().unwrap_or_default();
+    let shown_context = info[format!("{architecture}.context_length")].as_u64();
+    let listed_context = details["context_length"].as_u64();
+    let max_context = shown_context.or(listed_context);
+
+    let configured_context = show["parameters"].as_str().and_then(configured_context);
+
     Model {
-        base: text(&details["parent_model"])
-            .or_else(|| text(&show["details"]["parent_model"]))
-            .unwrap_or_else(|| tag.clone()),
+        tag,
+        base,
         size: tag_entry["size"].as_u64().unwrap_or(0),
         family: text(&details["family"]),
         parameter_size: text(&details["parameter_size"]),
         parameters: info["general.parameter_count"].as_u64(),
         quantization: text(&details["quantization_level"]),
-        max_context: info[format!("{arch}.context_length")]
-            .as_u64()
-            .or_else(|| details["context_length"].as_u64()),
-        configured_context: show["parameters"].as_str().and_then(configured_context),
+        max_context,
+        configured_context,
         capabilities,
         geometry: Geometry::from_model_info(info),
-        tag,
     }
 }
 
 /// Where the Ollama program usually is: the macOS app, Homebrew and system folders, then `PATH`.
 pub fn program_candidates() -> Vec<PathBuf> {
-    let mut c: Vec<PathBuf> = vec![
+    let mut candidates: Vec<PathBuf> = vec![
         "/Applications/Ollama.app/Contents/Resources/ollama".into(),
         "/usr/local/bin/ollama".into(),
         "/opt/homebrew/bin/ollama".into(),
         "/usr/bin/ollama".into(),
     ];
-    c.extend(
-        std::env::var("PATH")
-            .unwrap_or_default()
-            .split(':')
-            .filter(|s| !s.is_empty())
-            .map(|d| PathBuf::from(d).join("ollama")),
-    );
-    c
+
+    let path = std::env::var("PATH").unwrap_or_default();
+    for folder in path.split(':') {
+        if !folder.is_empty() {
+            candidates.push(PathBuf::from(folder).join("ollama"));
+        }
+    }
+
+    candidates
 }
 
 /// The first of `candidates` that is a file.
 pub fn find_program(candidates: Vec<PathBuf>) -> Option<PathBuf> {
-    candidates.into_iter().find(|p| p.is_file())
+    candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
 pub fn models_dir() -> PathBuf {
-    std::env::var_os("OLLAMA_MODELS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".ollama/models")
-        })
+    if let Some(dir) = std::env::var_os("OLLAMA_MODELS") {
+        return PathBuf::from(dir);
+    }
+
+    let home = std::env::var("HOME").unwrap_or_default();
+
+    PathBuf::from(home).join(".ollama/models")
 }
 
 /// Whether Ollama is installed (`program`, found by the caller) and answers at `url` (the result
 /// of [`check_url`](super::check_url); a refused address is reported as such and never called).
 pub fn ollama_status(url: Result<String>, program: Option<PathBuf>) -> Ollama {
-    let (url, running) = match url {
+    let (url, answer) = match url {
         Ok(url) => {
-            let running = get(&url, "/api/version", 3);
-            (url, running)
+            let answer = get(&url, "/api/version", 3);
+            (url, answer)
         }
-        Err(e) => (format!("refused: {e}"), Err(e)),
+        Err(refusal) => (format!("refused: {refusal}"), Err(refusal)),
     };
-    let version = running.as_ref().ok().and_then(|v| text(&v["version"]));
-    let detail = match (&program, &running) {
+
+    let version = match &answer {
+        Ok(answer) => text(&answer["version"]),
+        Err(_) => None,
+    };
+    let detail = match (&program, &answer) {
         (_, Ok(_)) => "Ollama is running".to_string(),
-        (Some(_), Err(e)) => format!("Ollama is installed but not running ({e})"),
+        (Some(_), Err(error)) => format!("Ollama is installed but not running ({error})"),
         (None, Err(_)) => "Ollama is not installed".to_string(),
     };
+    let installed = program.map(|path| path.display().to_string());
+
     Ollama {
-        installed: program.map(|p| p.display().to_string()),
+        installed,
         version,
-        running: running.is_ok(),
+        running: answer.is_ok(),
         url,
         detail,
     }
 }
 
 pub fn loaded(url: &str) -> Result<Vec<Loaded>> {
-    let ps = get(url, "/api/ps", 5)?;
-    Ok(ps["models"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|m| Loaded {
-                    tag: m["name"].as_str().unwrap_or_default().to_string(),
-                    size: m["size"].as_u64().unwrap_or(0),
-                    size_vram: m["size_vram"].as_u64(),
-                    context: m["context_length"].as_u64(),
-                    expires_at: text(&m["expires_at"]),
-                })
-                .collect()
-        })
-        .unwrap_or_default())
+    let answer = get(url, "/api/ps", 5)?;
+    let Some(running) = answer["models"].as_array() else {
+        return Ok(Vec::new());
+    };
+
+    let mut loaded = Vec::new();
+    for model in running {
+        loaded.push(Loaded {
+            tag: model["name"].as_str().unwrap_or_default().to_string(),
+            size: model["size"].as_u64().unwrap_or(0),
+            size_vram: model["size_vram"].as_u64(),
+            context: model["context_length"].as_u64(),
+            expires_at: text(&model["expires_at"]),
+        });
+    }
+
+    Ok(loaded)
 }
 
 pub fn installed_models(url: &str) -> Result<Vec<Model>> {
-    let tags = get(url, "/api/tags", 10)?;
-    let list = tags["models"].as_array().cloned().unwrap_or_default();
-    Ok(list
-        .iter()
-        .map(|entry| {
-            let show =
-                post(url, "/api/show", &json!({"model": entry["name"]}), 10).unwrap_or(Value::Null);
-            model_from(entry, &show)
-        })
-        .collect())
+    let answer = get(url, "/api/tags", 10)?;
+    let Some(listed) = answer["models"].as_array() else {
+        return Ok(Vec::new());
+    };
+
+    let mut models = Vec::new();
+    for entry in listed {
+        // A model `/api/show` does not answer for is kept with what the list says about it.
+        let request = json!({"model": entry["name"]});
+        let show = post(url, "/api/show", &request, 10).unwrap_or(Value::Null);
+
+        models.push(model_from(entry, &show));
+    }
+
+    Ok(models)
 }
 
 /// What this machine has: `memory` as read, Ollama's status at `url` (with the `program` found)
@@ -194,26 +225,28 @@ pub fn inventory(
     disk_free: impl FnOnce(&std::path::Path) -> Option<u64>,
 ) -> Inventory {
     let (memory, memory_error) = match memory {
-        Ok(m) => (Some(m), None),
-        Err(e) => (None, Some(e.to_string())),
+        Ok(memory) => (Some(memory), None),
+        Err(error) => (None, Some(error.to_string())),
     };
+
     let ollama = ollama_status(url, program);
-    let (models, loaded) = if ollama.running {
-        (
-            installed_models(&ollama.url).unwrap_or_default(),
-            loaded(&ollama.url).unwrap_or_default(),
-        )
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let mut models = Vec::new();
+    let mut loaded_now = Vec::new();
+    if ollama.running {
+        models = installed_models(&ollama.url).unwrap_or_default();
+        loaded_now = loaded(&ollama.url).unwrap_or_default();
+    }
+
     let dir = models_dir();
+    let disk_free = disk_free(&dir);
+
     Inventory {
         memory,
         memory_error,
         ollama,
         models,
-        loaded,
-        disk_free: disk_free(&dir),
+        loaded: loaded_now,
         models_dir: dir.display().to_string(),
+        disk_free,
     }
 }
