@@ -46,11 +46,13 @@ impl<D: Dispatcher> Handler<D> {
                 error.to_string(),
             );
         }
+
         let result = match method {
             "ping" => Ok(json!({"pong": true})),
             "status" => Ok(self.status_value(device)),
             _ => self.dispatcher.call(device, method, params),
         };
+
         match result {
             Ok(result) => HostFrame::Result {
                 request_id: request_id.into(),
@@ -74,6 +76,7 @@ impl<D: Dispatcher> Handler<D> {
                 target.insert(key, value);
             }
         }
+
         status
     }
 }
@@ -91,6 +94,7 @@ impl<D: Dispatcher> SessionHandler for Handler<D> {
             host_id: peer.host_id.clone(),
             protocol_major: link.protocol_major(),
         })?;
+
         loop {
             let Some(frame) = link.recv::<ClientFrame>(Some(self.idle_timeout))? else {
                 anyhow::bail!("idle session closed");
@@ -148,6 +152,7 @@ impl<D: Dispatcher> SessionHandler for Handler<D> {
                         ))?;
                         continue;
                     }
+
                     link.send(&outcome)?;
                 }
             }

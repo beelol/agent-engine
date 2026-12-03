@@ -20,6 +20,7 @@ impl HostClient {
             matches!(&hello, HostFrame::Hello { host_id, .. } if host_id == client.host_id()),
             "missing host hello"
         );
+
         Ok(Self {
             client,
             next_request: 1,
@@ -34,6 +35,7 @@ impl HostClient {
     pub fn call(&mut self, method: &str, params: Value) -> Result<HostFrame> {
         let id = format!("r{}", self.next_request);
         self.next_request += 1;
+
         self.call_with_id(&id, method, params)
     }
 

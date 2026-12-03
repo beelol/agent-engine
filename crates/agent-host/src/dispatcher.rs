@@ -27,12 +27,15 @@ impl CallError {
             message: message.into(),
         }
     }
+
     pub fn invalid_params(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::InvalidParams, message)
     }
+
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Unauthorized, message)
     }
+
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Internal, message)
     }
@@ -46,6 +49,7 @@ pub trait Dispatcher: Send + Sync + 'static {
         let _ = device;
         Scope::Full
     }
+
     fn call(&self, device: &DeviceContext, method: &str, params: Value)
         -> Result<Value, CallError>;
     /// Extra fields the host adds to its `status` reply (model availability, app state).

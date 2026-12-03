@@ -73,6 +73,7 @@ impl HostFrame {
         Self::Error {
             request_id,
             code,
+
             message: message.into(),
         }
     }
@@ -85,6 +86,7 @@ impl FrameBinding for HostFrame {
             _ => None,
         }
     }
+
     fn bound_protocol_major(&self) -> Option<u16> {
         match self {
             Self::Hello { protocol_major, .. } => Some(*protocol_major),

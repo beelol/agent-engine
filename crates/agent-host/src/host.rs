@@ -30,27 +30,35 @@ impl Host {
     pub fn server(&self) -> &LinkServer {
         &self.server
     }
+
     pub fn server_mut(&mut self) -> &mut LinkServer {
         &mut self.server
     }
+
     pub fn host_id(&self) -> &HostId {
         self.server.host_id()
     }
+
     pub fn local_addr(&self) -> std::net::SocketAddr {
         self.server.local_addr()
     }
+
     pub fn open_pairing(&self) -> Result<String> {
         self.server.open_pairing()
     }
+
     pub fn pending_devices(&self) -> Vec<PendingDevice> {
         self.server.pending_devices()
     }
+
     pub fn confirm_pairing(&self, client_id: &str, approved: bool) -> Result<()> {
         self.server.confirm_pairing(client_id, approved)
     }
+
     pub fn devices(&self) -> Result<Vec<agent_link_core::DeviceRecord>> {
         self.server.devices()
     }
+
     pub fn revoke(&self, client_id: &str) -> Result<bool> {
         self.server.revoke(client_id)
     }
