@@ -50,7 +50,7 @@ jobs:
       # The shared licence check (github.com/beelol/license-check): cargo-deny (licences, bans,
       # advisories, sources), cargo-about and reuse; THIRD_PARTY_NOTICES.md and
       # docs/licenses/COVERAGE.md must be current. scripts/release/licenses runs the same commit.
-      - uses: beelol/license-check@852fecbb77446a136acc1b6f6b5933c11307ca27 # v1.0.0
+      - uses: beelol/license-check@8a868f0d36b984651ab06de949770aa3d1091a33 # v1.0.0
 
   leaks:
     runs-on: ubuntu-latest
