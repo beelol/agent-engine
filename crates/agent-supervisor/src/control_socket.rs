@@ -19,6 +19,7 @@ pub fn peer_uid_fd(fd: i32) -> Option<u32> {
     let mut uid: libc::uid_t = 0;
     let mut gid: libc::gid_t = 0;
     let rc = unsafe { libc::getpeereid(fd, &mut uid, &mut gid) };
+
     if rc == 0 {
         Some(uid)
     } else {
@@ -39,6 +40,7 @@ pub fn peer_uid_fd(fd: i32) -> Option<u32> {
             &mut len,
         )
     };
+
     if rc == 0 {
         Some(cred.uid)
     } else {
@@ -57,6 +59,7 @@ pub(crate) fn handle_control<H: Hooks>(
         Err(_) => return,
     };
     let reader = BufReader::new(conn.take(1024 * 1024));
+
     for line in reader.lines() {
         let Ok(line) = line else { break };
         let reply = match serde_json::from_str::<serde_json::Value>(&line) {
@@ -75,6 +78,7 @@ pub(crate) fn handle_control<H: Hooks>(
                             if ok {
                                 record_input(&out, hooks.as_ref(), data.as_bytes());
                             }
+
                             serde_json::json!({"ok": ok})
                         }
                         None => serde_json::json!({"ok": false, "error": "stdin closed"}),
@@ -130,5 +134,6 @@ pub fn control_with_timeout(
     let mut reader = BufReader::new(conn);
     let mut line = String::new();
     reader.read_line(&mut line)?;
+
     Ok(serde_json::from_str(&line)?)
 }

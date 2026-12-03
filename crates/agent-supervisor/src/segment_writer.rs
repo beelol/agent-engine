@@ -26,8 +26,10 @@ impl SegmentWriter {
         while segment_path(dir, n + 1).exists() {
             n += 1;
         }
+
         let file = private_append(&segment_path(dir, n))?;
         let len = file.metadata()?.len();
+
         Ok(Self {
             dir: dir.to_path_buf(),
             n,
@@ -50,6 +52,7 @@ impl SegmentWriter {
         if truncated {
             rec["trunc"] = serde_json::Value::Bool(true);
         }
+
         let mut line = rec.to_string();
         line.push('\n');
         if self.len + line.len() as u64 > SEGMENT_BYTES && self.len > 0 {
@@ -59,6 +62,7 @@ impl SegmentWriter {
                 self.len = 0;
             }
         }
+
         if self.file.write_all(line.as_bytes()).is_ok() {
             self.len += line.len() as u64;
             let _ = self.file.flush();
@@ -71,6 +75,7 @@ pub(crate) fn record_input<H: Hooks>(out: &Mutex<SegmentWriter>, hooks: &H, data
     match hooks.input(data) {
         Line::Record => out.lock().unwrap().record("i", data),
         Line::Replace(bytes) => out.lock().unwrap().record("i", &bytes),
+
         Line::Drop => {}
     }
 }

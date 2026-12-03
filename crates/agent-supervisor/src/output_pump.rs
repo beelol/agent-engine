@@ -38,14 +38,17 @@ pub(crate) fn pump<R: Read + Send + 'static, H: Hooks>(
                         handle(&rest[start..start + at + 1]);
                         start += at + 1;
                     }
+
                     rest.drain(..start);
                     shown = show_partial(&dir, stream, &rest, shown);
                 }
             }
         }
+
         if !rest.is_empty() {
             handle(&rest);
         }
+
         show_partial(&dir, stream, &[], shown);
     })
 }
@@ -63,6 +66,7 @@ pub(crate) fn show_partial(dir: &Path, stream: &str, rest: &[u8], shown: bool) -
         if shown {
             let _ = std::fs::remove_file(&path);
         }
+
         false
     }
 }

@@ -35,6 +35,7 @@ pub fn run_with<H: Hooks>(
         libc::signal(libc::SIGINT, libc::SIG_IGN);
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
+
     let out = Arc::new(Mutex::new(SegmentWriter::open(&dir)?));
     let mut cmd = Command::new(&launch.program);
     cmd.args(&launch.args)
@@ -53,6 +54,7 @@ pub fn run_with<H: Hooks>(
             Ok(())
         });
     }
+
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -109,6 +111,7 @@ pub fn run_with<H: Hooks>(
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
     }
+
     let uid = unsafe { libc::getuid() };
     {
         let stdin = stdin.clone();
@@ -119,6 +122,7 @@ pub fn run_with<H: Hooks>(
                 if peer_uid(&conn) != Some(uid) {
                     continue;
                 }
+
                 let child = Child {
                     pid: child_pid,
                     stdin: stdin.clone(),
@@ -138,8 +142,10 @@ pub fn run_with<H: Hooks>(
             let _ = pipe.write_all(text.as_bytes());
             let _ = pipe.flush();
         }
+
         record_input(&out, hooks.as_ref(), text.as_bytes());
     }
+
     if launch.close_stdin {
         stdin.lock().unwrap().take();
     }
@@ -148,11 +154,13 @@ pub fn run_with<H: Hooks>(
     if let Some(done) = deadline_watch {
         let _ = done.send(());
     }
+
     // Grandchildren may keep the pipes open; do not block exit on them forever.
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
     while (!t_out.is_finished() || !t_err.is_finished()) && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
+
     let (code, signal) = match status {
         Ok(status) => {
             use std::os::unix::process::ExitStatusExt;
@@ -170,5 +178,6 @@ pub fn run_with<H: Hooks>(
         },
     );
     let _ = std::fs::remove_file(&sock_path);
+
     Ok(())
 }

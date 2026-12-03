@@ -23,6 +23,7 @@ pub(crate) fn watch_deadline(
         ) {
             return;
         }
+
         // The marker is written before the signal so an app that reattaches can distinguish
         // this stop from a user interrupt or a failure of the child.
         let _ = private_write(&dir.join(marker), deadline_ms.to_string().as_bytes());
@@ -43,5 +44,6 @@ pub(crate) fn watch_deadline(
             }
         }
     });
+
     done
 }
